@@ -475,6 +475,13 @@ export default function AdminDashboardPage() {
                       : "Card, UPI, online banking, cheque and DD collections still to be reconciled (Project Manager, then Tax Daroga)."}
                   </p>
                 </Link>
+                <Link href="/admin/receipt-search" className={deskCardClass(null)}>
+                  <span className={deskIconWrapClass(null)}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">Receipt Search</h3>
+                  <p className="text-sm text-slate-500">Find any receipt by its receipt number and view or print it.</p>
+                </Link>
                 {[
                   ["/admin/property-discrepancy-requests", "Property Discrepancies", "Every discrepancy reported and where it is in the approval chain.", AlertTriangle],
                   ["/admin/new-holding-requests", "New Holding Requests", "Public requests for new holdings and their status.", Home],
@@ -562,6 +569,15 @@ export default function AdminDashboardPage() {
                 </Link>
               )}
 
+              {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
+                <Link href="/admin/receipt-search" className={cardClass}>
+                  <span className={iconWrapClass}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">Receipt Search</h3>
+                  <p className="text-sm text-slate-500">Find any receipt by its receipt number - old or new, property tax or shop rent - and view or print it.</p>
+                </Link>
+              )}
               {showHistoricalPayments && (
                 <Link href="/admin/historical-payments" className={deskCardClass(historicalPending)}>
                   <span className={deskIconWrapClass(historicalPending)}>
@@ -1173,6 +1189,15 @@ export default function AdminDashboardPage() {
                     </span>
                     <h3 className="mb-1.5 text-base font-semibold text-slate-900">Shop-wise Report</h3>
                     <p className="text-sm text-slate-500">Every shop, filterable by market - open one for full details, agreement history, and to flag issues.</p>
+                  </Link>
+                )}
+                {isStallPrabhari && (
+                  <Link href="/admin/receipt-search" className={cardClass}>
+                    <span className={iconWrapClass}>
+                      <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                    </span>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">Receipt Search</h3>
+                    <p className="text-sm text-slate-500">Find any shop rent receipt by its receipt number and view or print it.</p>
                   </Link>
                 )}
                 {showShopAgreementDocuments && (

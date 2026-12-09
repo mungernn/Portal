@@ -368,6 +368,7 @@ import {
   postRecordService,
 } from "../controllers/shopRentNotice.controller";
 
+import { getReceiptSearch } from "../controllers/receiptSearch.controller";
 import { getOldReceiptHolding, getOldReceiptProof, getRecentOldReceipts, postOldReceipt } from "../controllers/oldTaxReceipt.controller";
 
 import {
@@ -1146,6 +1147,13 @@ adminRouter.post("/payment-date-corrections/decide", requireAdminRole("commissio
 // (oldTaxReceipt.service.ts); the City Manager, DMC and Commissioner see them.
 const requireOldReceiptView = requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner");
 adminRouter.get("/old-tax-receipts/recent", requireOldReceiptView, getRecentOldReceipts);
+// Receipt search by receipt number - property tax, shop rent, old bills, historical payments (receiptSearch.service.ts).
+// The Stall Prabhari sees shop rent receipts only.
+adminRouter.get(
+  "/receipt-search",
+  requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga", "stall_prabhari", "agency_project_manager", "agency_team_leader"),
+  getReceiptSearch,
+);
 adminRouter.get("/old-tax-receipts/holding/:holdingNo", requireOldReceiptView, getOldReceiptHolding);
 adminRouter.post("/old-tax-receipts/holding/:holdingNo", requireAdminRole("tax_daroga"), postOldReceipt);
 adminRouter.get("/old-tax-receipts/:id/proof", requireOldReceiptView, getOldReceiptProof);
