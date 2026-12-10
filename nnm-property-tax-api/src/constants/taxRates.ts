@@ -67,7 +67,7 @@ export const USE_TYPE_MULTIPLIER: Record<string, { factor: number; category: Use
 /**
  * Solid waste user charge, ₹ per month, as approved by Munger Municipal Corporation (Dec 2026) - applies to every unpaid
  * year. Shops and marriage halls go by size (built-up area). BPL / slum, street vendor, religious place and
- * apartment / RWA are kept as before.
+ * apartment / RWA are kept as before. Hospital above 50 beds: ₹500 a month (added Dec 2026, migration 219).
  */
 export const SOLID_WASTE_RATE: Record<string, number> = {
   "Residential House": 30,
@@ -81,6 +81,7 @@ export const SOLID_WASTE_RATE: Record<string, number> = {
   "Private high school": 160,
   "Private clinic": 100,
   "Private nursing home, Hospital": 180,
+  "Hospital (above 50 beds)": 500,
   "Small marriage hall (upto 4000 sq ft)": 200,
   "Medium marriage hall (upto 8000 sq ft)": 300,
   "Large marriage hall (above 8000 sq ft)": 400,
@@ -104,7 +105,7 @@ export const LEGACY_SOLID_WASTE_TYPE: Record<string, string> = {
   "Pvt and government nursery": "Private primary school",
   "Clinic, Dispensary, Laboratory": "Private clinic",
   "Hospital (upto 50 beds)": "Private nursing home, Hospital",
-  "Hospital( above 50 beds)": "Private nursing home, Hospital",
+  "Hospital( above 50 beds)": "Hospital (above 50 beds)",
   "Marriage hall, festival hall, exhibition, trade fair": "Small marriage hall (upto 4000 sq ft)",
 };
 

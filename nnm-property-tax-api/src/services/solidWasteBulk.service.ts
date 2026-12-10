@@ -35,6 +35,7 @@ const KEYWORDS: [RegExp, string][] = [
   [/marriage|banquet|festival|exhibition/, "Small marriage hall (upto 4000 sq ft)"],
   [/godown|warehouse|coldstorage/, "Godown, warehouse"],
   [/clinic|dispensary|lab/, "Private clinic"],
+  [/hospital.*above50|above50bed/, "Hospital (above 50 beds)"],
   [/hospital|nursing/, "Private nursing home, Hospital"],
   [/temple|mandir|masjid|mosque|church|gurudwara|religious/, "Religious places"],
   [/vendor|thela/, "Street Vendor"],
