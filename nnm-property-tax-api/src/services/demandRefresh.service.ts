@@ -46,7 +46,7 @@ export async function refreshRunning(): Promise<boolean> {
 }
 
 /** Starts the job in a separate process (returns at once). */
-export function launchRefresh(trigger: "schedule" | "manual", startedBy: string): void {
+export function launchRefresh(trigger: "schedule" | "manual" | "user_charge", startedBy: string): void {
   const ext = path.extname(__filename); // .js when built, .ts under tsx in development
   const child = fork(path.join(__dirname, "..", "jobs", `demandRefresh.job${ext}`), [trigger, startedBy], {
     env: { ...process.env, TZ: "Asia/Kolkata" },
@@ -89,7 +89,7 @@ export async function listRefreshRuns(limit = 12) {
   );
   const ist = istNow();
   const { rows: thisMonth } = await pool.query<{ done: boolean }>(
-    `SELECT bool_or(status = 'completed') AS done FROM demand_refresh_runs WHERE run_month = $1`,
+    `SELECT bool_or(status = 'completed') AS done FROM demand_refresh_runs WHERE run_month = $1 AND trigger <> 'user_charge'`,
     [ist.month],
   );
   return { runs: rows, running: await refreshRunning(), currentMonth: ist.month, currentMonthDone: !!thisMonth[0]?.done };

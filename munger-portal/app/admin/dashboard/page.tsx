@@ -570,6 +570,17 @@ export default function AdminDashboardPage() {
               )}
 
               {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
+                <Link href="/admin/user-charge-mapping" className={cardClass}>
+                  <span className={iconWrapClass}>
+                    <Trash2 className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">User Charge - Bulk Category Change</h3>
+                  <p className="text-sm text-slate-500">
+                    Move all holdings of an old user type to a new category at once, and re-issue demand notices at the new user charge rates.
+                  </p>
+                </Link>
+              )}
+              {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
                 <Link href="/admin/receipt-search" className={cardClass}>
                   <span className={iconWrapClass}>
                     <Receipt className="h-6 w-6" strokeWidth={1.8} />

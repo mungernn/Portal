@@ -5,6 +5,9 @@
  *
  *   TZ=Asia/Kolkata npm run demand-refresh
  *
+ * A 'user_charge' run (Dec 2026, solidWasteBulk.service.ts) re-issues only the open notices printed with an out-of-date
+ * solid waste user charge, at the current rates, keeping their reminder number.
+ *
  * Holds an advisory lock for the whole run, so a second copy exits straight away. Safe to re-run: holdings that already
  * have a notice from this month are skipped, so an interrupted run simply carries on where it stopped.
  */
@@ -13,11 +16,13 @@ import { pool } from "../config/db";
 import { demandNoticeRepository } from "../repositories/demandNotice.repository";
 import { generateDemandNotice } from "../services/demandNotice.service";
 import { istNow, REFRESH_LOCK } from "../services/demandRefresh.service";
+import { findHoldingsWithStaleUserCharge } from "../services/solidWasteBulk.service";
 
 const MAX_LOGGED_ERRORS = 500;
 
 async function main() {
-  const trigger = process.argv[2] === "schedule" ? "schedule" : "manual";
+  const trigger = process.argv[2] === "schedule" ? "schedule" : process.argv[2] === "user_charge" ? "user_charge" : "manual";
+  const userCharge = trigger === "user_charge";
   const startedBy = process.argv[3] || (trigger === "schedule" ? "System (Monthly Refresh)" : "Server (command line)");
   if (process.env.TZ !== "Asia/Kolkata") {
     console.error("[demand-refresh] run with TZ=Asia/Kolkata so notice dates and late fee use Indian dates.");
@@ -55,15 +60,19 @@ async function main() {
         JSON.stringify(errors),
       ]);
     try {
-      const rolled = await demandNoticeRepository.rollForwardFinancialYear();
-      if (rolled.holdings || rolled.notices) {
-        console.log(`[demand-refresh] financial year roll-forward: ${rolled.holdings} holding(s), ${rolled.notices} old-year notice(s) superseded`);
+      if (!userCharge) {
+        const rolled = await demandNoticeRepository.rollForwardFinancialYear();
+        if (rolled.holdings || rolled.notices) {
+          console.log(`[demand-refresh] financial year roll-forward: ${rolled.holdings} holding(s), ${rolled.notices} old-year notice(s) superseded`);
+        }
       }
-      const holdingNos = await demandNoticeRepository.findHoldingNosNeedingDemandNotice();
+      const holdingNos = userCharge ? await findHoldingsWithStaleUserCharge() : await demandNoticeRepository.findHoldingNosNeedingDemandNotice();
       await pool.query(`UPDATE demand_refresh_runs SET total = $2 WHERE id = $1`, [runId, holdingNos.length]);
       for (const [i, holdingNo] of holdingNos.entries()) {
         try {
-          await generateDemandNotice(holdingNo, startedBy);
+          await generateDemandNotice(holdingNo, userCharge ? `${startedBy} (new user charge rates)` : startedBy, undefined, undefined, {
+            keepReminderCount: userCharge,
+          });
           processed++;
         } catch (err) {
           failed++;

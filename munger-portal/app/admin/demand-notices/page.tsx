@@ -137,7 +137,7 @@ export default function AdminDemandNoticesPage() {
                 return (
                   <details key={r.id} open={r.status === "running" || r === refresh.runs[0]} className={`rounded-md border p-3 text-sm ${tone}`}>
                     <summary className="cursor-pointer">
-                      <b>{r.run_month}</b> · {r.trigger === "schedule" ? "Automatic" : `Started by ${r.started_by}`} ·{" "}
+                      <b>{r.run_month}</b> · {r.trigger === "schedule" ? "Automatic" : r.trigger === "user_charge" ? `New user charge rates - started by ${r.started_by}` : `Started by ${r.started_by}`} ·{" "}
                       {new Date(r.started_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} ·{" "}
                       <b>
                         {r.status === "running" ? `Running ${pct}%` : r.status === "completed" ? "Completed" : r.status === "interrupted" ? "Interrupted (resumes on the next run)" : "Failed"}

@@ -369,6 +369,7 @@ import {
 } from "../controllers/shopRentNotice.controller";
 
 import { getReceiptSearch } from "../controllers/receiptSearch.controller";
+import { getUserChargeMapping, postUserChargeMapping, postUserChargeReissue } from "../controllers/solidWasteBulk.controller";
 import { getOldReceiptHolding, getOldReceiptProof, getRecentOldReceipts, postOldReceipt } from "../controllers/oldTaxReceipt.controller";
 
 import {
@@ -1180,6 +1181,11 @@ adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manag
 // Bulk demand notice generation
 adminRouter.post("/demand-notices/bulk-generate", requireSeniorAdmin, postBulkGenerateDemandNotices);
 adminRouter.get("/demand-notices/refresh-runs", requireSeniorAdmin, getDemandRefreshRuns);
+// Bulk change of solid waste user types to the new categories (solidWasteBulk.service.ts): seen by the senior officers
+// and the Tax Daroga; applied by the Municipal Commissioner.
+adminRouter.get("/user-charge-mapping", requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga"), getUserChargeMapping);
+adminRouter.post("/user-charge-mapping/apply", requireAdminRole("commissioner"), postUserChargeMapping);
+adminRouter.post("/user-charge-mapping/reissue-notices", requireAdminRole("commissioner"), postUserChargeReissue);
 
 // Bulk tax-history-stage regeneration (backfill from current Floors)
 adminRouter.post("/tax-history/bulk-regenerate", requireSeniorAdmin, postBulkRegenerateTaxHistory);

@@ -277,7 +277,7 @@ export async function bulkGenerateDemandNotices(): Promise<void> {
 export interface DemandRefreshRun {
   id: string;
   run_month: string;
-  trigger: "schedule" | "manual";
+  trigger: "schedule" | "manual" | "user_charge";
   started_by: string;
   status: "running" | "completed" | "failed" | "interrupted";
   started_at: string;
