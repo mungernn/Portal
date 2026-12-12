@@ -41,6 +41,8 @@ export interface InstrumentRow {
   reconciledById: string | null;
   reconciledAt: string | null;
   remarks: string | null;
+  /** Corrections made to the payment details (paymentDetailCorrection.service.ts). */
+  correctionCount: number;
 }
 
 const ist = (col: string) => `to_char(${col} AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY HH24:MI')`;
@@ -73,7 +75,8 @@ export async function listInstruments(filter: { status: "open" | "closed" | "all
             CASE WHEN t.cancelled AND t.reconcile_status NOT IN ('bounced') THEN 'cancelled' ELSE t.reconcile_status END AS status,
             t.pm_verified_by AS "pmVerifiedBy", t.pm_verified_by_id::text AS "pmVerifiedById", ${ist("t.pm_verified_at")} AS "pmVerifiedAt",
             t.reconciled_by AS "reconciledBy", t.reconciled_by_id::text AS "reconciledById", ${ist("t.reconciled_at")} AS "reconciledAt",
-            t.reconcile_remarks AS remarks
+            t.reconcile_remarks AS remarks,
+            (SELECT count(*)::int FROM payment_detail_corrections c WHERE c.receipt_no = t.receipt_no) AS "correctionCount"
        FROM transactions t JOIN properties p ON p.holding_no = t.holding_no
       WHERE ${where.join(" AND ")}
       ORDER BY t.txn_date ASC

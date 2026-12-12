@@ -2391,6 +2391,8 @@ export interface InstrumentRow {
   reconciledById: string | null;
   reconciledAt: string | null;
   remarks: string | null;
+  /** Corrections made to the payment details by the Project Manager. */
+  correctionCount: number;
 }
 
 export async function fetchInstruments(
@@ -2414,6 +2416,49 @@ export async function actOnInstrument(receiptNo: string, action: "pm-verify" | "
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "Could not save this.");
+}
+
+export interface PaymentDetailCorrectionInput {
+  paymentMode: string;
+  instrumentNo: string | null;
+  instrumentDate: string | null;
+  bankName: string | null;
+  branchName: string | null;
+  cardType: string | null;
+  cardHolderName: string | null;
+  cardLast4: string | null;
+  reason: string;
+}
+
+/** Project Manager: corrects the payment details of a receipt (never the amount). */
+export async function correctPaymentDetails(receiptNo: string, input: PaymentDetailCorrectionInput): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/admin/instrument-reconciliation/${encodeURIComponent(receiptNo)}/correct-details`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify(input),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Could not save the correction.");
+}
+
+export interface PaymentDetailCorrection {
+  id: string;
+  changes: Record<string, { from: string | null; to: string | null }>;
+  reason: string;
+  correctedBy: string;
+  correctedById: string | null;
+  correctedAt: string;
+}
+
+export async function fetchPaymentDetailCorrections(
+  receiptNo: string,
+): Promise<{ labels: Record<string, string>; corrections: PaymentDetailCorrection[] }> {
+  const res = await fetch(`${API_BASE_URL}/admin/instrument-reconciliation/${encodeURIComponent(receiptNo)}/corrections`, {
+    headers: authHeaders(),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Could not load the corrections.");
+  return body;
 }
 
 /** Signed-in Tax Collector changes their own password. */

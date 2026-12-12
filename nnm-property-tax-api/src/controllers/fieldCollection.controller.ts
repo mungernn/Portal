@@ -3,6 +3,7 @@ import { z } from "zod";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
 import { listCollectorsForDate, listReceiptsForBulkPrint } from "../services/bulkReceipt.service";
+import { correctPaymentDetails, listPaymentDetailCorrections } from "../services/paymentDetailCorrection.service";
 import { bounceInstrument, listInstruments, instrumentCounts, pmVerifyInstrument, reconcileInstrument } from "../services/instrumentReconciliation.service";
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must be YYYY-MM-DD.");
@@ -68,4 +69,41 @@ export const postBounceInstrument = asyncHandler(async (req: Request, res: Respo
   if (!b.success) throw ApiError.badRequest(b.error.issues[0]?.message ?? "Give the reason.");
   await bounceInstrument(r.data, actor(req), b.data.reason);
   res.status(200).json({ ok: true });
+});
+
+/**
+ * POST /api/v1/admin/instrument-reconciliation/:receiptNo/correct-details - Project Manager. Corrects the UTR / cheque /
+ * DD number, date, bank, branch, card details or the mode (same kind only). The amount is never changed - it is not
+ * even accepted here.
+ */
+export const postCorrectPaymentDetails = asyncHandler(async (req: Request, res: Response) => {
+  const r = receiptParam.safeParse(req.params.receiptNo);
+  const opt = z.string().trim().max(100).nullable().optional();
+  const b = z
+    .object({
+      paymentMode: z.string().trim().min(1).max(32),
+      instrumentNo: opt,
+      instrumentDate: opt,
+      bankName: opt,
+      branchName: opt,
+      cardType: opt,
+      cardHolderName: opt,
+      cardLast4: opt,
+      reason: z.string().trim().max(300),
+    })
+    .strict()
+    .safeParse(req.body ?? {});
+  if (!r.success) throw ApiError.badRequest("Invalid receipt number.");
+  if (!b.success) {
+    const amountSent = Object.keys(req.body ?? {}).some((k) => /amount/i.test(k));
+    throw ApiError.badRequest(amountSent ? "The amount paid cannot be changed." : "Check the details entered.");
+  }
+  res.json(await correctPaymentDetails(r.data, b.data, actor(req)));
+});
+
+/** GET /api/v1/admin/instrument-reconciliation/:receiptNo/corrections - the corrections made to a receipt's details. */
+export const getPaymentDetailCorrections = asyncHandler(async (req: Request, res: Response) => {
+  const r = receiptParam.safeParse(req.params.receiptNo);
+  if (!r.success) throw ApiError.badRequest("Invalid receipt number.");
+  res.json(await listPaymentDetailCorrections(r.data));
 });

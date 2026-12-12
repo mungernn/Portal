@@ -63,6 +63,8 @@ import {
   getInstruments,
   getInstrumentCounts,
   postBounceInstrument,
+  postCorrectPaymentDetails,
+  getPaymentDetailCorrections,
   postPmVerifyInstrument,
   postReconcileInstrument,
 } from "../controllers/fieldCollection.controller";
@@ -923,6 +925,13 @@ adminRouter.get(
   getInstrumentCounts,
 );
 adminRouter.post("/instrument-reconciliation/:receiptNo/pm-verify", requireAdminRole("agency_project_manager"), postPmVerifyInstrument);
+// The Project Manager corrects a wrongly entered payment detail (UTR, cheque / DD no., bank...) - never the amount.
+adminRouter.post("/instrument-reconciliation/:receiptNo/correct-details", requireAdminRole("agency_project_manager"), postCorrectPaymentDetails);
+adminRouter.get(
+  "/instrument-reconciliation/:receiptNo/corrections",
+  requireAdminRole("agency_project_manager", "agency_team_leader", "tax_daroga", "commissioner", "deputy_commissioner", "city_manager"),
+  getPaymentDetailCorrections,
+);
 adminRouter.post("/instrument-reconciliation/:receiptNo/reconcile", requireAdminRole("tax_daroga"), postReconcileInstrument);
 adminRouter.post(
   "/instrument-reconciliation/:receiptNo/bounce",

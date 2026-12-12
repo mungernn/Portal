@@ -6,6 +6,7 @@ import { AdminHeader } from "@/components/admin-header";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import { actOnInstrument, fetchInstruments, type InstrumentRow, type InstrumentStatus } from "@/lib/admin-api";
 import { describePaymentDetails, reconciliationRule } from "@/lib/payment-modes";
+import { PaymentDetailCorrectionForm, PaymentDetailCorrectionHistory } from "@/components/admin/payment-detail-correction";
 
 const RECONCILE_MODES = ["Card", "UPI", "Online Banking", "Cheque", "Demand Draft"];
 
@@ -38,6 +39,8 @@ export default function InstrumentReconciliationPage() {
   const [acting, setActing] = useState<{ receiptNo: string; action: Action } | null>(null);
   const [text, setText] = useState("");
   const [saving, setSaving] = useState(false);
+  const [correcting, setCorrecting] = useState<string | null>(null);
+  const [history, setHistory] = useState<string | null>(null);
 
   function load() {
     setRows(null);
@@ -168,6 +171,16 @@ export default function InstrumentReconciliationPage() {
                       Receipt {r.receiptNo} · {r.txnDate} · Holding {r.holdingNo} ({r.ownerName}, Ward {r.ward ?? "-"}) · Demand {r.demandNo ?? "-"} ·
                       Collected by {r.taxCollectorName ?? r.collectedBy}
                     </div>
+                    {r.correctionCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setHistory(history === r.receiptNo ? null : r.receiptNo)}
+                        className="mt-1 text-xs font-medium text-amber-700 underline"
+                      >
+                        Details corrected {r.correctionCount === 1 ? "once" : `${r.correctionCount} times`} - {history === r.receiptNo ? "hide" : "view"}
+                      </button>
+                    )}
+                    {history === r.receiptNo && <PaymentDetailCorrectionHistory receiptNo={r.receiptNo} />}
                     {(r.pmVerifiedBy || r.reconciledBy || r.remarks) && (
                       <div className="mt-1 text-xs text-slate-500">
                         {r.pmVerifiedBy && `Verified by PM: ${r.pmVerifiedBy} [ID ${r.pmVerifiedById ?? "-"}] on ${r.pmVerifiedAt} `}
@@ -179,7 +192,17 @@ export default function InstrumentReconciliationPage() {
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLE[r.status]}`}>{STATUS_LABEL[r.status]}</span>
                 </div>
 
-                {acting?.receiptNo === r.receiptNo ? (
+                {correcting === r.receiptNo ? (
+                  <PaymentDetailCorrectionForm
+                    row={r}
+                    onCancel={() => setCorrecting(null)}
+                    onDone={() => {
+                      setCorrecting(null);
+                      setHistory(r.receiptNo);
+                      load();
+                    }}
+                  />
+                ) : acting?.receiptNo === r.receiptNo ? (
                   <div className="mt-3 space-y-2">
                     <input
                       value={text}
@@ -203,7 +226,7 @@ export default function InstrumentReconciliationPage() {
                     </div>
                   </div>
                 ) : (
-                  actionsFor(r).length > 0 && (
+                  (actionsFor(r).length > 0 || (isPm && ["pending", "pm_verified", "reconciled"].includes(r.status))) && (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {actionsFor(r).map((a) => (
                         <button
@@ -217,6 +240,17 @@ export default function InstrumentReconciliationPage() {
                           {a.label}
                         </button>
                       ))}
+                      {isPm && ["pending", "pm_verified", "reconciled"].includes(r.status) && (
+                        <button
+                          onClick={() => {
+                            setActing(null);
+                            setCorrecting(r.receiptNo);
+                          }}
+                          className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                        >
+                          Correct details (UTR, bank...)
+                        </button>
+                      )}
                     </div>
                   )
                 )}

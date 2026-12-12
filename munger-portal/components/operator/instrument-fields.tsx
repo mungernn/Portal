@@ -33,7 +33,7 @@ function bankOf(v: InstrumentValue): string {
   return v.bankChoice === OTHER ? v.otherBank.trim() : v.bankChoice;
 }
 
-interface ModeSpec {
+export interface ModeSpec {
   bank: "required" | "optional" | null;
   branch: boolean;
   no: { label: string; required: boolean } | null;
@@ -41,7 +41,8 @@ interface ModeSpec {
   card: "required" | "optional" | null;
 }
 
-function specFor(mode: string): ModeSpec {
+/** Which detail fields a mode shows / requires (also used by the payment detail correction form). */
+export function specFor(mode: string): ModeSpec {
   switch (mode) {
     case "Cheque":
       return { bank: "required", branch: true, no: { label: "Cheque number", required: true }, date: { label: "Cheque date", required: true }, card: null };
