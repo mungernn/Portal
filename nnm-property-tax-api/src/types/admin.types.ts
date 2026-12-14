@@ -139,8 +139,18 @@ export const PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER: AdminRole[] = [
   "deputy_commissioner",
 ];
 
-/** An old (MUNG-MIG-) holding entered by a Tax Collector also needs the Municipal Commissioner's approval, last. */
-export const OLD_HOLDING_ENTRY_STAGE_ORDER: AdminRole[] = [...PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER, "commissioner"];
+/**
+ * An old (MUNG-MIG-) holding's details entry (MIG Surveyor / Tax Surveyor / Tax Collector): the Tax Daroga checks, the
+ * City Manager gives the final approval (and the MNN- number) - Dec 2026. The Municipal Commissioner follows the
+ * progress. An entry made by a Tax Daroga himself starts with the City Manager.
+ */
+export const OLD_HOLDING_ENTRY_STAGE_ORDER: AdminRole[] = ["tax_daroga", "city_manager"];
+
+/** The desk a new or corrected (resubmitted) request starts at. */
+export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string | null): AdminRole {
+  if (holdingNo.startsWith("MUNG-MIG")) return reporterRole === "tax_daroga" ? "city_manager" : "tax_daroga";
+  return PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0]!;
+}
 
 /** The chain a discrepancy request walks - by its holding (old MUNG-MIG- holdings end with the Commissioner). */
 export function discrepancyStagesFor(holdingNo: string): AdminRole[] {

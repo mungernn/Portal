@@ -165,20 +165,15 @@ export function MigApprovals({ role, header }: { role: string; header: ReactNode
           <DeskPanel
             title={`Desk-wise pending${ward ? ` - ward ${ward}` : ""}`}
             myRole={role}
-            note="Approval of the uploaded record (Operator -> Tax Daroga -> City Manager gives the MIG no.), then the details entry by field staff (Tax Surveyor / Tax Daroga -> City Manager -> DMC -> Commissioner gives the MNN no.)."
+            note="Approval of the uploaded record (Operator -> Tax Daroga -> City Manager gives the MIG no.), then the details entry by field staff (MIG Surveyor / Tax Surveyor -> Tax Daroga checks -> City Manager gives final approval and the MNN no.)."
             desks={[
               { desk: "Operator", role: "operator", items: [{ label: "To verify", count: data.desks.operator }] },
-              {
-                desk: "Tax Surveyor",
-                role: "tax_surveyor",
-                items: [{ label: "Entry first check (Tax Surveyor or Tax Daroga)", count: data.desks.entry_tax_surveyor }],
-              },
               {
                 desk: "Tax Daroga",
                 role: "tax_daroga",
                 items: [
                   { label: "Upload to forward", count: data.desks.tax_daroga },
-                  { label: "Entry to check", count: data.desks.entry_tax_daroga },
+                  { label: "Entry to check", count: (data.desks.entry_tax_daroga ?? 0) + (data.desks.entry_tax_surveyor ?? 0) },
                 ],
               },
               {
@@ -186,14 +181,11 @@ export function MigApprovals({ role, header }: { role: string; header: ReactNode
                 role: "city_manager",
                 items: [
                   { label: "Upload to approve (MIG no.)", count: data.desks.city_manager },
-                  { label: "Entry to approve", count: data.desks.entry_city_manager },
+                  {
+                    label: "Entry final approval (MNN no.)",
+                    count: (data.desks.entry_city_manager ?? 0) + (data.desks.entry_dmc ?? 0) + (data.desks.entry_commissioner ?? 0),
+                  },
                 ],
-              },
-              { desk: "DMC", role: "deputy_commissioner", items: [{ label: "Entry to approve", count: data.desks.entry_dmc }] },
-              {
-                desk: "Commissioner",
-                role: "commissioner",
-                items: [{ label: "Entry final approval (MNN no.)", count: data.desks.entry_commissioner }],
               },
               {
                 desk: "Field staff",
@@ -201,6 +193,7 @@ export function MigApprovals({ role, header }: { role: string; header: ReactNode
                   { label: "Approved - details to enter", count: data.desks.to_enter },
                   { label: "Entry started, not submitted", count: data.desks.entry_not_submitted },
                   { label: "Entry sent back for correction", count: data.desks.entry_sent_back },
+                  { label: "Finalized (MNN no. given)", count: data.desks.finalized },
                 ],
               },
             ]}

@@ -176,8 +176,8 @@ export default function OldRecordsPage() {
           </h1>
           <p className="text-sm text-slate-500">
             A house with no MUNG id but an old tax receipt, or an old house: find its old record here and add the full details. It becomes a
-            MUNG-MIG holding and goes for approval (Tax Surveyor / Tax Daroga, City Manager, DMC, Municipal Commissioner); on final approval
-            it gets its MNN- number.
+            MUNG-MIG holding and goes to the Tax Daroga for checking, then the City Manager for final approval, when it gets its MNN-
+            number. The Municipal Commissioner follows the progress.
           </p>
         </div>
 

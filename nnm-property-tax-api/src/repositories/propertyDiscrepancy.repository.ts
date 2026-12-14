@@ -18,6 +18,8 @@ export const propertyDiscrepancyRepository = {
     previousReceiptPhotoPath: string | null;
     aadhaarPhotoPath: string | null;
     ownerPhotoPath: string | null;
+    /** Where the chain starts (firstDiscrepancyStage); default the Tax Surveyor. */
+    firstStage?: string;
   }): Promise<PropertyDiscrepancyRequestRow> {
     const client = await pool.connect();
     try {
@@ -34,7 +36,7 @@ export const propertyDiscrepancyRepository = {
           input.reportedByDisplayName,
           input.discrepancyNotes,
           JSON.stringify(input.proposedData),
-          PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0],
+          input.firstStage ?? PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0],
           input.gpsLat,
           input.gpsLng,
           input.photoPath,
@@ -227,6 +229,7 @@ export const propertyDiscrepancyRepository = {
       previousReceiptPhotoPath: string | null;
       aadhaarPhotoPath: string | null;
       ownerPhotoPath: string | null;
+      firstStage?: string;
     },
   ): Promise<PropertyDiscrepancyRequestRow | null> {
     const { rows } = await pool.query<PropertyDiscrepancyRequestRow>(
@@ -239,7 +242,7 @@ export const propertyDiscrepancyRepository = {
       [
         id,
         input.discrepancyNotes,
-        PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0],
+        input.firstStage ?? PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0],
         JSON.stringify(input.proposedData),
         input.gpsLat,
         input.gpsLng,

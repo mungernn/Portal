@@ -887,7 +887,7 @@ export default function AdminDashboardPage() {
                           ? "Review the uploaded old records verified by the Operator and forward them to the City Manager."
                           : admin.role === "city_manager"
                             ? "Approve the uploaded old records forwarded by the Tax Daroga - each gets its MIG- number."
-                            : `Uploaded old records - Operator verifies, Tax Daroga forwards, City Manager approves (MIG-).${migPending ? ` ${migPending.toLocaleString("en-IN")} awaiting approval.` : ""}`}
+                            : `Progress, desk-wise: uploaded old records (Operator, Tax Daroga, City Manager gives MIG-) and the surveyors' details entries (Tax Daroga checks, City Manager approves - MNN-).${migPending ? ` ${migPending.toLocaleString("en-IN")} uploads awaiting approval.` : ""}`}
                     </p>
                   </Link>
                 )}

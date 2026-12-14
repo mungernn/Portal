@@ -15,6 +15,7 @@ const STAGE_LABEL: Record<string, string> = {
   tax_daroga: "Tax Daroga",
   city_manager: "City Manager",
   deputy_commissioner: "Deputy Municipal Commissioner",
+  commissioner: "Municipal Commissioner",
 };
 
 export interface OpenDiscrepancy {

@@ -12,7 +12,7 @@ import { getNextFinalizedMigratedHoldingNo } from "./holdingNumberSeries.service
 import { migratedHoldingSurveyRepository } from "../repositories/migratedHoldingSurvey.repository";
 import { MIGRATED_HOLDING_NO_PREFIX } from "../constants/taxRates";
 import { entryRevertEventRepository } from "../repositories/entryRevertEvent.repository";
-import { nextPropertyDiscrepancyStage, discrepancyStagesFor } from "../types/admin.types";
+import { nextPropertyDiscrepancyStage, discrepancyStagesFor, firstDiscrepancyStage } from "../types/admin.types";
 import { env } from "../config/env";
 import { assertFloorChangeStated } from "./floorChange.service";
 import { ApiError } from "../utils/ApiError";
@@ -23,7 +23,7 @@ import { photoOrDocumentExt } from "../utils/uploadLimits";
 
 const DOCUMENT_KINDS = new Set(["aadhaar", "receipt"]);
 
-/** The desk whose approval applies the request: the Deputy Commissioner, or the Commissioner for an old MUNG-MIG- holding. */
+/** The desk whose approval applies the request: the Deputy Commissioner, or the City Manager for an old MUNG-MIG- holding. */
 function finalStageFor(holdingNo: string): AdminRole {
   const order = discrepancyStagesFor(holdingNo);
   return order[order.length - 1]!;
@@ -168,6 +168,7 @@ export async function reportPropertyDiscrepancy(
     gpsLat: photos.gpsLat,
     gpsLng: photos.gpsLng,
     ...savedPhotos,
+    firstStage: firstDiscrepancyStage(holdingNo, admin.role),
   });
 }
 
@@ -467,6 +468,7 @@ export async function resubmitDiscrepancyAfterRevert(
     previousReceiptPhotoPath,
     aadhaarPhotoPath,
     ownerPhotoPath,
+    firstStage: firstDiscrepancyStage(request.holding_no, admin.role),
   });
   if (!resubmitted) throw ApiError.badRequest("This request is no longer awaiting correction.");
 

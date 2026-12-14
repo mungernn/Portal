@@ -270,7 +270,9 @@ export const migratedHoldingSurveyRepository = {
         holdingNo,
         "finalized",
         { username: finalUsername, displayName: finalDisplayName, role: finalRole },
-        `Entered by Tax Collector ${collectorDisplayName} and approved through the Tax Surveyor, Tax Daroga, City Manager, Deputy Commissioner${finalRole === "commissioner" ? " and Municipal Commissioner" : ""} chain.`,
+        finalRole === "city_manager"
+          ? `Details entered by ${collectorDisplayName}, checked by the Tax Daroga and finally approved by the City Manager.`
+          : `Entered by Tax Collector ${collectorDisplayName} and approved through the Tax Surveyor, Tax Daroga, City Manager, Deputy Commissioner${finalRole === "commissioner" ? " and Municipal Commissioner" : ""} chain.`,
       );
     }
     return rows[0] ?? null;
