@@ -65,10 +65,11 @@ export default function HoldingImportReviewPage() {
   const wasIntegrating = useRef(false);
 
   const allowed = admin && ["tax_daroga", "city_manager", "deputy_commissioner", "commissioner"].includes(admin.role);
-  const isCityManager = admin?.role === "city_manager";
+  // Final approval - integration, discard, keep out / put back (Dec 2026: the Municipal Commissioner, straight after the
+  // Tax Daroga; the City Manager and DMC only follow the progress).
+  const canIntegrate = admin?.role === "commissioner";
   const isDaroga = admin?.role === "tax_daroga";
-  // The DMC follows the upload like the Commissioner and takes part in resolving the held-back holdings.
-  const isCommissioner = admin?.role === "commissioner" || admin?.role === "deputy_commissioner";
+  const isFollower = admin?.role === "city_manager" || admin?.role === "deputy_commissioner";
 
   const load = useCallback(async () => {
     try {
@@ -162,7 +163,7 @@ export default function HoldingImportReviewPage() {
         <main className="mx-auto max-w-2xl px-6 py-10">
           <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            Uploaded holdings can be viewed only by the Tax Daroga, City Manager and Commissioner.
+            Uploaded holdings can be viewed only by the Tax Daroga, City Manager, DMC and Commissioner.
           </div>
         </main>
       </div>
@@ -257,20 +258,20 @@ export default function HoldingImportReviewPage() {
             onWardChange={(w) => { setWard(w); setPage(1); }}
           />}
 
-        {isCommissioner && (
+        {isFollower && (
           <p className="rounded-md border border-slate-200 bg-white p-3 text-sm text-slate-600">
-            The City Manager gives final approval and integrates the holdings. You can follow the progress here.
+            The Tax Daroga reviews the holdings and the Municipal Commissioner gives final approval. You can follow the progress here.
           </p>
         )}
 
-        {!isCommissioner && (
+        {!isFollower && (
         <>
-        {!isCityManager && (
+        {!canIntegrate && (
           <p className="mb-3 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800">
-            Review the holdings, keep out any that should not go live, and tag the rest as reviewed. Only reviewed holdings can be integrated, and the final approval is the City Manager&apos;s.
+            Review the holdings, keep out any that should not go live, and tag the rest as reviewed. Only reviewed holdings can be integrated, and the final approval is the Municipal Commissioner&apos;s.
           </p>
         )}
-        {isCityManager && batch?.status !== "discarded" && (
+        {canIntegrate && batch?.status !== "discarded" && (
           <ResidentialSolidWastePanel
             batchId={batchId}
             locked={locked}
@@ -333,7 +334,7 @@ export default function HoldingImportReviewPage() {
                       Mark all ready in ward {ward} reviewed ({w?.ready ?? 0})
                     </button>
                   )}
-                  {isCityManager && (
+                  {canIntegrate && (
                     <button
                       disabled={locked || !w?.reviewed}
                       onClick={() => {
@@ -354,7 +355,7 @@ export default function HoldingImportReviewPage() {
           </details>
         )}
         <div className="mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
-          {isCityManager && (
+          {canIntegrate && (
           <>
           <button disabled={locked || !c || c.reviewedPending === 0} onClick={() => startIntegration("all")} className="rounded-md bg-nnm-blue px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
             Integrate all reviewed
@@ -414,7 +415,7 @@ export default function HoldingImportReviewPage() {
           >
             Put selected back
           </button>
-          {isCityManager && (
+          {canIntegrate && (
           <button
             disabled={locked}
             onClick={() => {

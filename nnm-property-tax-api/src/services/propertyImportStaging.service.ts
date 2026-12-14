@@ -8,7 +8,7 @@ import { SOLID_WASTE_RATE } from "../constants/taxRates";
 /**
  * Staging area for bulk holding uploads. An uploaded workbook is split per holding and parked in
  * property_import_staging with a list of checks; nothing touches the live tables until Tax Daroga /
- * City Manager integrate it (all, selected, or all except some). Integration re-uses the normal importer
+ * Commissioner integrate it (the City Manager until Dec 2026) (all, selected, or all except some). Integration re-uses the normal importer
  * on a workbook rebuilt from the staged rows, so what goes live is exactly what the importer always did.
  */
 
@@ -217,7 +217,7 @@ export async function previewResidentialSolidWaste(batchId: number) {
 }
 
 /**
- * City Manager: set the solid waste user charge type to "Residential House" on every pending holding
+ * Commissioner (the City Manager until Dec 2026): set the solid waste user charge type to "Residential House" on every pending holding
  * of this upload whose floors are all residential. Only holdings with a BLANK type are changed unless
  * includeOtherTypes is set, in which case a different type already entered is replaced too. Each change
  * is recorded on the holding (bulk_edits) and the "type is blank" warning is cleared.

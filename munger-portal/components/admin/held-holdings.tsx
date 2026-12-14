@@ -52,7 +52,7 @@ function statusText(c: ResolutionCase | null) {
 /**
  * The holdings of an upload that did not go live - kept out, cannot be imported, failed, or rows of the file that were
  * never staged - and their resolution: the Tax Daroga proposes (correct and import / import as it is / merge into the
- * live holding / drop), the City Manager and DMC recommend or revert, the Municipal Commissioner approves.
+ * live holding / drop) and the Municipal Commissioner approves or reverts (Dec 2026 - no City Manager / DMC step).
  */
 /** "05", " 5 " -> "5": wards from the sheet are compared the way the staged holdings store them. */
 const normWard = (w: string | null | undefined) => (w ?? "").trim().replace(/^0+(?=\d)/, "");
@@ -134,8 +134,8 @@ export function HeldHoldings({
       </div>
       <p className="mb-3 text-xs text-slate-500">
         The Tax Daroga proposes how to resolve each one - correct and import, import as it is, merge into the live holding of the same
-        number, or drop. It goes to the City Manager, then the DMC, and the Municipal Commissioner&apos;s approval carries it out. Every
-        step, change and rejected value is kept.
+        number, or drop. It goes straight to the Municipal Commissioner, whose approval carries it out. Every step, change and rejected
+        value is kept.
       </p>
       <div className="mb-3 flex flex-wrap gap-1.5">
         {(
@@ -581,7 +581,7 @@ function ProposalForm({
         mergePlan: action === "merge" ? plan : null,
         remarks: remarks.trim(),
       });
-      onDone("Sent to the City Manager.");
+      onDone("Sent to the Municipal Commissioner.");
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not save.");
     } finally {
@@ -649,7 +649,7 @@ function ProposalForm({
         disabled={busy}
         className="inline-flex items-center gap-1.5 rounded-md bg-nnm-blue px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
       >
-        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send to City Manager
+        {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Send to Municipal Commissioner
       </button>
     </div>
   );

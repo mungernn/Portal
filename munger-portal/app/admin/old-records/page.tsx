@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertCircle, ChevronLeft, ChevronRight, ClipboardList, Loader2, Printer, Search } from "lucide-react";
 import { SurveyWardListPrint, type SurveyWardList } from "@/components/survey-ward-list";
+import { AlreadyRegisteredButton, AlreadyRegisteredPending } from "@/components/admin/already-registered";
+import { fetchAlreadyRegistered } from "@/lib/survey-field-api";
 import { AdminHeader } from "@/components/admin-header";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import { ADMIN_ROLE_LABELS, type AdminRole } from "@/lib/admin-auth";
@@ -32,6 +34,8 @@ export default function OldRecordsPage() {
   const [busyId, setBusyId] = useState<number | null>(null);
   const [printList, setPrintList] = useState<SurveyWardList | null>(null);
   const [preparing, setPreparing] = useState(false);
+  /** MIG record id -> the holding number it was reported as already registered under (waiting for the Tax Daroga). */
+  const [reported, setReported] = useState<Map<number, string>>(new Map());
 
   /** The whole ward's list (this tab), in old holding number order, to print / download and carry into the field. */
   async function openWardList() {
@@ -64,7 +68,12 @@ export default function OldRecordsPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setData(await fetchFieldMigRecords({ show, ward, q, page }));
+      const [d, ar] = await Promise.all([
+        fetchFieldMigRecords({ show, ward, q, page }),
+        fetchAlreadyRegistered("pending").catch(() => null),
+      ]);
+      setData(d);
+      if (ar) setReported(new Map(ar.reports.filter((x) => x.migRecordId !== null).map((x) => [x.migRecordId!, x.existingHoldingNo])));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load.");
     }
@@ -99,8 +108,26 @@ export default function OldRecordsPage() {
   }
 
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  /** The survey action, plus "Already registered" while the record is still open (approved, or being entered). */
   const action = (r: MigRecord) => {
     if (!data?.canAddDetails) return null;
+    const pending = reported.get(r.id);
+    if (pending) return <AlreadyRegisteredPending holdingNo={pending} />;
+    const main = surveyAction(r);
+    const open = r.status === "approved" || r.status === "taken_up";
+    return (
+      <div className="flex flex-col items-end gap-1.5">
+        {main}
+        {open && (
+          <AlreadyRegisteredButton
+            target={{ kind: "mig", recordId: r.id }}
+            onReported={(h) => setReported((m) => new Map(m).set(r.id, h))}
+          />
+        )}
+      </div>
+    );
+  };
+  const surveyAction = (r: MigRecord) => {
     if (r.status === "approved")
       return (
         <button

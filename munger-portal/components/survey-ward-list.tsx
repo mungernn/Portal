@@ -15,6 +15,8 @@ export interface SurveyWardList {
   rows: string[][];
   /** File name (without extension) for the Excel download. */
   fileName: string;
+  /** Blank columns to fill in at the house (default: the survey details columns). */
+  blankColumns?: string[];
 }
 
 function csvCell(v: string): string {
@@ -23,10 +25,9 @@ function csvCell(v: string): string {
 
 /** Excel (CSV) download of the list, with the blank field columns. */
 export function downloadSurveyListCsv(list: SurveyWardList) {
-  const header = ["S.No", ...list.columns, ...SURVEY_BLANK_COLUMNS];
-  const lines = [header, ...list.rows.map((r, i) => [String(i + 1), ...r, ...SURVEY_BLANK_COLUMNS.map(() => "")])].map((r) =>
-    r.map(csvCell).join(","),
-  );
+  const blanks = list.blankColumns ?? SURVEY_BLANK_COLUMNS;
+  const header = ["S.No", ...list.columns, ...blanks];
+  const lines = [header, ...list.rows.map((r, i) => [String(i + 1), ...r, ...blanks.map(() => "")])].map((r) => r.map(csvCell).join(","));
   // BOM so Excel opens Hindi names correctly.
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
@@ -100,7 +101,7 @@ export function SurveyWardListPrint({ list, onClose }: { list: SurveyWardList; o
                   {c}
                 </th>
               ))}
-              {SURVEY_BLANK_COLUMNS.map((c) => (
+              {(list.blankColumns ?? SURVEY_BLANK_COLUMNS).map((c) => (
                 <th key={c} className="w-[16%] border border-black bg-slate-100 px-1 py-1 text-left font-semibold">
                   {c}
                 </th>
@@ -116,7 +117,7 @@ export function SurveyWardListPrint({ list, onClose }: { list: SurveyWardList; o
                     {v}
                   </td>
                 ))}
-                {SURVEY_BLANK_COLUMNS.map((c) => (
+                {(list.blankColumns ?? SURVEY_BLANK_COLUMNS).map((c) => (
                   <td key={c} className="border border-black px-1 py-2" />
                 ))}
               </tr>

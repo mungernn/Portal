@@ -432,7 +432,7 @@ export async function propose(u: AdminTokenPayload, batchId: number, input: Prop
     if (live[0]) {
       id = live[0].id;
       await client.query(
-        `UPDATE import_resolution_cases SET action = $2, proposed_master = $3, proposed_floors = $4, remarks = $5, holding_no = $6, stage = 'city_manager',
+        `UPDATE import_resolution_cases SET action = $2, proposed_master = $3, proposed_floors = $4, remarks = $5, holding_no = $6, stage = 'commissioner',
                 status = 'open', events = events || $7::jsonb, proposed_merge = $8, updated_at = now() WHERE id = $1`,
         [
           id,
@@ -447,8 +447,8 @@ export async function propose(u: AdminTokenPayload, batchId: number, input: Prop
       );
     } else {
       const { rows } = await client.query<{ id: string }>(
-        `INSERT INTO import_resolution_cases (batch_id, kind, staging_id, error_index, holding_no, problem, action, proposed_master, proposed_floors, remarks, events, created_by, proposed_merge)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`,
+        `INSERT INTO import_resolution_cases (batch_id, kind, staging_id, error_index, holding_no, problem, action, proposed_master, proposed_floors, remarks, events, created_by, proposed_merge, stage)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'commissioner') RETURNING id`,
         [
           batchId,
           kind,
@@ -724,14 +724,14 @@ export interface DeskCounts {
   taxDaroga: { toReview: number; toPropose: number; sentBack: number };
   cityManager: { toIntegrate: number; cases: number };
   deputyCommissioner: { cases: number };
-  commissioner: { cases: number };
+  commissioner: { toIntegrate: number; cases: number };
   done: { integrated: number; resolved: number };
 }
 
 /**
  * Desk-wise pending work of uploads (one, or every upload not closed), optionally of one ward: the Tax Daroga reviews
- * holdings and proposes how to resolve held-back ones (and gets reverted ones back), the City Manager integrates the
- * reviewed holdings, and resolution cases sit with the City Manager, the DMC or the Commissioner.
+ * holdings and proposes how to resolve held-back ones (and gets reverted ones back); the Commissioner integrates the
+ * reviewed holdings and approves the resolutions (Dec 2026 - the City Manager and DMC are no longer in the chain).
  */
 export async function deskCounts(u: AdminTokenPayload, batchId: number | null, ward?: string): Promise<DeskCounts> {
   assertViewer(u);
@@ -745,7 +745,7 @@ export async function deskCounts(u: AdminTokenPayload, batchId: number | null, w
     taxDaroga: { toReview: 0, toPropose: 0, sentBack: 0 },
     cityManager: { toIntegrate: 0, cases: 0 },
     deputyCommissioner: { cases: 0 },
-    commissioner: { cases: 0 },
+    commissioner: { toIntegrate: 0, cases: 0 },
     done: { integrated: 0, resolved: 0 },
   };
   if (!ids.length) return out;
@@ -758,7 +758,8 @@ export async function deskCounts(u: AdminTokenPayload, batchId: number | null, w
     [ids, w],
   );
   out.taxDaroga.toReview = rows[0]!.to_review;
-  out.cityManager.toIntegrate = rows[0]!.to_integrate;
+  // Dec 2026: the Commissioner integrates (the City Manager no longer); cityManager stays in the reply for older pages.
+  out.commissioner.toIntegrate = rows[0]!.to_integrate;
   out.done.integrated = rows[0]!.integrated;
   // Held-back items: no resolution yet -> Tax Daroga proposes; open case -> its desk; reverted -> back to the Tax Daroga.
   for (const id of ids) {

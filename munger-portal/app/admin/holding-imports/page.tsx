@@ -35,7 +35,7 @@ export default function HoldingImportsPage() {
         <main className="mx-auto max-w-2xl px-6 py-10">
           <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <AlertCircle className="h-4 w-4 shrink-0" />
-            Uploaded holdings can be viewed only by the Tax Daroga, City Manager and Commissioner.
+            Uploaded holdings can be viewed only by the Tax Daroga, City Manager, DMC and Commissioner.
           </div>
         </main>
       </div>
@@ -52,7 +52,7 @@ export default function HoldingImportsPage() {
             <p className="text-sm text-slate-500">
               {admin.role === "commissioner"
                 ? "Progress of bulk-uploaded holdings being integrated into the live data."
-                : "Holdings uploaded earlier wait here. Nothing goes live until the City Manager gives final approval and integrates it."}
+                : "Holdings uploaded earlier wait here. Nothing goes live until the Municipal Commissioner gives final approval and integrates it."}
             </p>
           </div>
         </div>

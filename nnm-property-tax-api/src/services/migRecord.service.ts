@@ -6,6 +6,7 @@ import { normalizeWard } from "../utils/ward";
 import type { AdminTokenPayload } from "../types/admin.types";
 import { nextMigratedNumbers } from "./holdingNumberSeries.service";
 import { createMigratedHolding, migratedRowProblems, type MigratedRowData } from "./migratedHoldingImport.service";
+import { assertNoPendingAlreadyRegistered } from "./surveyAlreadyRegistered.service";
 
 /**
  * Old (offline) holdings records - the MIG stage. See migration 187.
@@ -89,7 +90,7 @@ export function recordIssues(d: MigratedRowData, needsReview: string | null): Is
   return issues;
 }
 
-const event = (action: string, by: string, note?: string | null) =>
+export const event = (action: string, by: string, note?: string | null) =>
   JSON.stringify([{ at: new Date().toISOString(), action, by, note: note ?? null }]);
 
 // ---------- upload ----------
@@ -593,7 +594,7 @@ export async function setAside(u: MigActor, id: number, reason: string | null) {
  * the Commissioner assigned him, a MIG Surveyor the wards assigned to him for old holdings; null = every ward (Tax Daroga,
  * Commissioner; CM and DMC view).
  */
-async function fieldWardScope(u: AdminTokenPayload): Promise<string[] | null> {
+export async function fieldWardScope(u: AdminTokenPayload): Promise<string[] | null> {
   if (u.role === "tax_collector") return ((await collectorWardScope(u)) ?? []).map((w) => normalizeWard(w));
   if (u.role === "tax_surveyor") {
     const { rows } = await pool.query<{ ward: string }>(`SELECT ward FROM tax_surveyor_wards WHERE surveyor_username = $1`, [u.username]);
@@ -681,6 +682,7 @@ export async function takeUp(u: AdminTokenPayload, id: number): Promise<{ holdin
       return { holdingNo: r.holding_no }; // someone already started - continue on that holding
     }
     if (r.status !== "approved" || !r.mig_number) throw ApiError.badRequest("This record is not open for entry.");
+    await assertNoPendingAlreadyRegistered({ migRecordId: id });
     const scope = await fieldWardScope(u);
     if (scope && !scope.includes(normalizeWard(r.ward ?? ""))) throw new ApiError(403, "This record is not in your wards.");
     const holdingNo = holdingFor(r.mig_number);

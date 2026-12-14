@@ -6,8 +6,8 @@ import { fetchImportDesks, type ImportDeskCounts } from "@/lib/holding-import-ap
 
 /**
  * Desk-wise pending work of uploaded holdings (one upload, or all open uploads), optionally of one ward: the Tax Daroga
- * reviews and proposes resolutions for held-back holdings, the City Manager integrates reviewed holdings, held-back
- * resolutions go City Manager -> DMC -> Commissioner.
+ * reviews and proposes resolutions for held-back holdings; the Commissioner integrates reviewed holdings and approves the
+ * resolutions (Dec 2026 - no City Manager / DMC step).
  */
 export function ImportDeskPanel({
   batchId,
@@ -31,7 +31,7 @@ export function ImportDeskPanel({
     <DeskPanel
       title={`Desk-wise pending${batchId === null ? " - all open uploads" : ""}${ward ? ` - ward ${ward}` : ""}`}
       myRole={role}
-      note="Review: Tax Daroga marks holdings reviewed, City Manager integrates them. Held back / not uploaded: Tax Daroga proposes a resolution, then City Manager, DMC and the Commissioner's approval."
+      note="Review: Tax Daroga marks holdings reviewed, the Commissioner integrates them. Held back / not uploaded: Tax Daroga proposes a resolution, the Commissioner approves."
       desks={[
         {
           desk: "Tax Daroga",
@@ -43,15 +43,13 @@ export function ImportDeskPanel({
           ],
         },
         {
-          desk: "City Manager",
-          role: "city_manager",
+          desk: "Commissioner",
+          role: "commissioner",
           items: [
-            { label: "Reviewed - to integrate", count: d.cityManager.toIntegrate },
-            { label: "Resolutions to recommend", count: d.cityManager.cases },
+            { label: "Reviewed - to integrate", count: d.commissioner.toIntegrate ?? d.cityManager.toIntegrate },
+            { label: "Resolutions to approve", count: d.commissioner.cases },
           ],
         },
-        { desk: "DMC", role: "deputy_commissioner", items: [{ label: "Resolutions to recommend", count: d.deputyCommissioner.cases }] },
-        { desk: "Commissioner", role: "commissioner", items: [{ label: "Resolutions to approve", count: d.commissioner.cases }] },
       ]}
     />
   );

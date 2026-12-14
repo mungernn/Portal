@@ -371,6 +371,15 @@ import {
 } from "../controllers/shopRentNotice.controller";
 
 import { getReceiptSearch } from "../controllers/receiptSearch.controller";
+import {
+  getAlreadyRegistered,
+  getAlreadyRegisteredCount,
+  getWardHoldingsList,
+  getWardHoldingsWards,
+  postDecideAlreadyRegistered,
+  postMigRecordAlreadyRegistered,
+  postSurveyAlreadyRegistered,
+} from "../controllers/surveyField.controller";
 import { getUserChargeMapping, postUserChargeMapping, postUserChargeReissue } from "../controllers/solidWasteBulk.controller";
 import { getOldReceiptHolding, getOldReceiptProof, getRecentOldReceipts, postOldReceipt } from "../controllers/oldTaxReceipt.controller";
 
@@ -614,23 +623,25 @@ adminRouter.get("/property-imports", requireAdminRole("tax_daroga", "city_manage
 adminRouter.get("/property-imports/desks", requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner"), getImportDesks);
 adminRouter.get("/property-imports/:id/desks", requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner"), getImportDesks);
 adminRouter.get("/property-imports/:id", requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner"), getImportBatchHandler);
-adminRouter.get("/property-imports/:id/holdings/:holdingNo", requireAdminRole("tax_daroga", "city_manager"), getImportHoldingHandler);
+adminRouter.get("/property-imports/:id/holdings/:holdingNo", requireAdminRole("tax_daroga", "commissioner"), getImportHoldingHandler);
 // Holdings of an upload that did not go live, and their resolution: Tax Daroga -> City Manager -> DMC -> Municipal
 // Commissioner (importResolution.service.ts; who may do what is checked there).
 const requireResolutionView = requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner");
 adminRouter.get("/property-imports/:id/held", requireResolutionView, getHeldItems);
 adminRouter.get("/property-imports/:id/held/:ref", requireResolutionView, getHeldItem);
 adminRouter.post("/property-imports/:id/held/:ref/resolution", requireAdminRole("tax_daroga"), postResolution);
-adminRouter.post("/import-resolutions/:caseId/decide", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postResolutionDecision);
+// Dec 2026: the Tax Daroga's proposal goes straight to the Municipal Commissioner (no City Manager / DMC stage).
+adminRouter.post("/import-resolutions/:caseId/decide", requireAdminRole("commissioner"), postResolutionDecision);
 adminRouter.get("/import-resolutions/waiting", requireResolutionView, getResolutionsWaiting);
-adminRouter.post("/property-imports/:id/exclude", requireAdminRole("tax_daroga", "city_manager"), excludeImportHoldingsHandler);
-adminRouter.post("/property-imports/:id/restore", requireAdminRole("tax_daroga", "city_manager"), restoreImportHoldingsHandler);
+adminRouter.post("/property-imports/:id/exclude", requireAdminRole("tax_daroga", "commissioner"), excludeImportHoldingsHandler);
+adminRouter.post("/property-imports/:id/restore", requireAdminRole("tax_daroga", "commissioner"), restoreImportHoldingsHandler);
 adminRouter.post("/property-imports/:id/review", requireAdminRole("tax_daroga"), reviewImportHoldingsHandler);
-adminRouter.post("/property-imports/:id/integrate", requireAdminRole("city_manager"), integrateImportHandler);
-adminRouter.post("/property-imports/:id/discard", requireAdminRole("city_manager"), discardImportHandler);
+// Final approval (integration into the live data): the Municipal Commissioner, straight after the Tax Daroga's review.
+adminRouter.post("/property-imports/:id/integrate", requireAdminRole("commissioner"), integrateImportHandler);
+adminRouter.post("/property-imports/:id/discard", requireAdminRole("commissioner"), discardImportHandler);
 // City Manager: bulk-set the solid waste user charge type to "Residential House" on pending holdings whose floors are all residential.
-adminRouter.get("/property-imports/:id/residential-solid-waste", requireAdminRole("city_manager"), previewResidentialSolidWasteHandler);
-adminRouter.post("/property-imports/:id/residential-solid-waste", requireAdminRole("city_manager"), applyResidentialSolidWasteHandler);
+adminRouter.get("/property-imports/:id/residential-solid-waste", requireAdminRole("commissioner"), previewResidentialSolidWasteHandler);
+adminRouter.post("/property-imports/:id/residential-solid-waste", requireAdminRole("commissioner"), applyResidentialSolidWasteHandler);
 
 // Property-wise report (Commissioner/DMC/City Manager): search by
 // holding no/owner/address, then full detail + tax pending + change
@@ -882,6 +893,17 @@ adminRouter.post("/migrated-holdings/:holdingNo/revert", revertToSurveyorHandler
 adminRouter.get("/migrated-holdings/pending-final-verification", listPendingFinalVerificationHandler);
 adminRouter.post("/migrated-holdings/:holdingNo/finalize", finalizeVerificationHandler);
 adminRouter.get("/migrated-holdings/:holdingNo/events", listEventsForHoldingHandler);
+
+// "Already registered" during the MIG / uploaded-holding survey - reported by field staff with the existing holding
+// number, approved by the Tax Daroga (surveyAlreadyRegistered.service.ts; roles checked there).
+adminRouter.get("/already-registered", getAlreadyRegistered);
+adminRouter.get("/already-registered/count", getAlreadyRegisteredCount);
+adminRouter.post("/already-registered/mig-record/:id", postMigRecordAlreadyRegistered);
+adminRouter.post("/already-registered/survey/:holdingNo", postSurveyAlreadyRegistered);
+adminRouter.post("/already-registered/:id/decide", postDecideAlreadyRegistered);
+// Ward holdings list for surveyors - print / Excel (wardHoldingsList.service.ts; ward scope checked there).
+adminRouter.get("/ward-holdings-list/wards", getWardHoldingsWards);
+adminRouter.get("/ward-holdings-list", getWardHoldingsList);
 
 // Property resurvey flags - raised by Tax Collectors during
 // collection when a holding's recorded details look different from

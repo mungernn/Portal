@@ -278,7 +278,8 @@ export interface ImportDeskCounts {
   taxDaroga: { toReview: number; toPropose: number; sentBack: number };
   cityManager: { toIntegrate: number; cases: number };
   deputyCommissioner: { cases: number };
-  commissioner: { cases: number };
+  /** toIntegrate: the Commissioner integrates (Dec 2026); older APIs sent it under cityManager. */
+  commissioner: { toIntegrate?: number; cases: number };
   done: { integrated: number; resolved: number };
 }
 export const fetchImportDesks = (batchId: number | null, ward?: string) =>

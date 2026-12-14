@@ -69,6 +69,7 @@ import { ADMIN_ROLE_LABELS } from "@/lib/admin-auth";
 import { fetchKycPending } from "@/lib/staff-kyc-api";
 import { fetchSettlementPendingCount } from "@/lib/historical-payment-api";
 import { fetchResolutionsWaiting } from "@/lib/holding-import-api";
+import { fetchAlreadyRegisteredCount } from "@/lib/survey-field-api";
 import { fetchMigMyCount, setMigOperatorLogin } from "@/lib/mig-records-api";
 import { fetchTlPrintCount, fetchTlRemovalCount } from "@/lib/tl-notice-api";
 import { fetchCollectionIssueCounts } from "@/lib/collection-issue-api";
@@ -94,6 +95,7 @@ export default function AdminDashboardPage() {
   const [kycPending, setKycPending] = useState<number | null>(null);
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
   const [resolutionsWaiting, setResolutionsWaiting] = useState<number | null>(null);
+  const [alreadyRegisteredPending, setAlreadyRegisteredPending] = useState<number | null>(null);
 
   useEffect(() => {
     // The Agency Operator has its own small dashboard and none of these desks.
@@ -158,6 +160,11 @@ export default function AdminDashboardPage() {
       fetchResolutionsWaiting()
         .then((w) => setResolutionsWaiting(w.total))
         .catch(() => setResolutionsWaiting(null));
+    }
+    if (admin.role === "tax_daroga") {
+      fetchAlreadyRegisteredCount()
+        .then((r) => setAlreadyRegisteredPending(r.pending))
+        .catch(() => setAlreadyRegisteredPending(null));
     }
     if (admin.role === "city_manager") {
       fetchSettlementPendingCount()
@@ -391,6 +398,20 @@ export default function AdminDashboardPage() {
               </span>
               <h3 className="mb-1.5 text-base font-semibold text-slate-900">My MIG Entries</h3>
               <p className="text-sm text-slate-500">The details you entered and where each one is - correct and resubmit any sent back to you.</p>
+            </Link>
+            <Link href="/admin/ward-holdings-list" className={cardClass}>
+              <span className={iconWrapClass}>
+                <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
+              </span>
+              <h3 className="mb-1.5 text-base font-semibold text-slate-900">Ward Holdings List</h3>
+              <p className="text-sm text-slate-500">Print or download every registered holding of your ward, by locality - mark where each is and cover a whole area in one visit.</p>
+            </Link>
+            <Link href="/admin/already-registered" className={cardClass}>
+              <span className={iconWrapClass}>
+                <ClipboardCheck className="h-6 w-6" strokeWidth={1.8} />
+              </span>
+              <h3 className="mb-1.5 text-base font-semibold text-slate-900">My &quot;Already Registered&quot; Reports</h3>
+              <p className="text-sm text-slate-500">Old records you marked as already registered, and the Tax Daroga&apos;s decision on each.</p>
             </Link>
           </div>
         </main>
@@ -773,15 +794,15 @@ export default function AdminDashboardPage() {
                       <ClipboardCheck className="h-6 w-6" strokeWidth={1.8} />
                     </span>
                     <h3 className="mb-1.5 text-base font-semibold text-slate-900">
-                      {isCommissioner || admin.role === "deputy_commissioner" ? "Uploaded Holdings - Progress" : "Uploaded Holdings - Review"}
+                      {admin.role === "city_manager" || admin.role === "deputy_commissioner" ? "Uploaded Holdings - Progress" : "Uploaded Holdings - Review"}
                       {resolutionsWaiting ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{resolutionsWaiting}</span> : null}
                     </h3>
                     <p className="text-sm text-slate-500">
-                      {isCommissioner || admin.role === "deputy_commissioner"
-                        ? "Follow each bulk upload, and approve how held-back holdings are resolved - imported, merged into the live holding, or dropped."
-                        : admin.role === "city_manager"
-                          ? "Give final approval - integrate uploaded holdings into the live data: all, selected, or all except a few."
-                          : "Review bulk-uploaded holdings and keep out any that should not go live. The City Manager gives final approval."}
+                      {isCommissioner
+                        ? "Give final approval - integrate reviewed holdings into the live data, and approve how held-back holdings are resolved."
+                        : admin.role === "city_manager" || admin.role === "deputy_commissioner"
+                          ? "Follow each bulk upload (view only) - the Tax Daroga reviews and the Municipal Commissioner gives final approval."
+                          : "Review bulk-uploaded holdings and keep out any that should not go live. The Municipal Commissioner gives final approval."}
                     </p>
                   </Link>
                 )}
@@ -974,6 +995,31 @@ export default function AdminDashboardPage() {
                     </span>
                     <h3 className="mb-1.5 text-base font-semibold text-slate-900">My Migrated Holding Surveys</h3>
                     <p className="text-sm text-slate-500">Assign to a Tax Surveyor, verify submissions, revert if needed.</p>
+                  </Link>
+                )}
+                {["tax_surveyor", "mig_surveyor", "tax_collector", "tax_daroga", "city_manager", "deputy_commissioner", "commissioner"].includes(admin.role) && (
+                  <Link href="/admin/already-registered" className={deskCardClass(alreadyRegisteredPending)}>
+                    <span className={deskIconWrapClass(alreadyRegisteredPending)}>
+                      <ClipboardCheck className="h-6 w-6" strokeWidth={1.8} />
+                    </span>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                      Already Registered - Survey Reports
+                      {alreadyRegisteredPending ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{alreadyRegisteredPending}</span> : null}
+                    </h3>
+                    <p className="text-sm text-slate-500">
+                      {admin.role === "tax_daroga"
+                        ? "Properties found during the survey to be already registered - compare with the existing holding and approve or reject."
+                        : "Properties reported during the MIG / uploaded-holding survey as already registered, and the Tax Daroga's decision."}
+                    </p>
+                  </Link>
+                )}
+                {["tax_surveyor", "mig_surveyor", "tax_daroga", "city_manager", "deputy_commissioner", "commissioner"].includes(admin.role) && (
+                  <Link href="/admin/ward-holdings-list" className={cardClass}>
+                    <span className={iconWrapClass}>
+                      <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
+                    </span>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">Ward Holdings List</h3>
+                    <p className="text-sm text-slate-500">Print or download every registered holding of a ward, by locality - mark where each is and cover a whole area in one visit.</p>
                   </Link>
                 )}
                 {showMigratedHoldingsMySurveys && (

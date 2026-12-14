@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, ClipboardList, Plus, Trash2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin-header";
 import { useAdminGuard } from "@/lib/use-admin-guard";
+import { AlreadyRegisteredButton, AlreadyRegisteredPending } from "@/components/admin/already-registered";
+import { fetchAlreadyRegistered } from "@/lib/survey-field-api";
 import { fetchMyMigratedSurveys, submitTaxSurveyorEntry, type MigratedHoldingSurvey, type MigratedHoldingFloorInput } from "@/lib/admin-api";
 
 const inputClass = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-nnm-blue focus:ring-offset-1";
@@ -26,11 +28,16 @@ export default function MyMigratedSurveysPage() {
   const [roadType, setRoadType] = useState<"PMR" | "MR" | "OR">("MR");
   const [floors, setFloors] = useState<MigratedHoldingFloorInput[]>([emptyFloor()]);
   const [submitting, setSubmitting] = useState(false);
+  /** Survey holding -> the holding it was reported as already registered under (waiting for the Tax Daroga). */
+  const [reported, setReported] = useState<Map<string, string>>(new Map());
 
   function load() {
     fetchMyMigratedSurveys()
       .then(setList)
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load this worklist."));
+    fetchAlreadyRegistered("pending")
+      .then((r) => setReported(new Map(r.reports.filter((x) => x.surveyHoldingNo).map((x) => [x.surveyHoldingNo!, x.existingHoldingNo]))))
+      .catch(() => undefined);
   }
 
   useEffect(() => {
@@ -135,16 +142,26 @@ export default function MyMigratedSurveysPage() {
           ) : (
             <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
               {list.map((s) => (
-                <div key={s.holding_no} className="flex items-center justify-between p-4">
+                <div key={s.holding_no} className="flex flex-wrap items-start justify-between gap-3 p-4">
                   <div>
                     <p className="text-sm font-semibold text-slate-800">
                       {s.holding_no} <span className="font-normal text-slate-500">- Ward {s.ward}</span>
                     </p>
                     {s.revision_count > 0 && <p className="text-xs text-amber-700">Sent back for correction (revision {s.revision_count})</p>}
                   </div>
-                  <button onClick={() => openEntry(s)} className="rounded-md bg-nnm-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-nnm-blue-dark">
-                    Enter Survey
-                  </button>
+                  {reported.get(s.holding_no) ? (
+                    <AlreadyRegisteredPending holdingNo={reported.get(s.holding_no)!} />
+                  ) : (
+                    <div className="flex flex-col items-end gap-1.5">
+                      <button onClick={() => openEntry(s)} className="rounded-md bg-nnm-blue px-3 py-1.5 text-xs font-semibold text-white hover:bg-nnm-blue-dark">
+                        Enter Survey
+                      </button>
+                      <AlreadyRegisteredButton
+                        target={{ kind: "survey", holdingNo: s.holding_no }}
+                        onReported={(h) => setReported((m) => new Map(m).set(s.holding_no, h))}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

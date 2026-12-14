@@ -1,4 +1,5 @@
 import type { Request, Response } from "express";
+import { assertNoPendingAlreadyRegistered } from "../services/surveyAlreadyRegistered.service";
 import { listSurveyorsWithWards } from "../services/surveyorWards.service";
 import { z } from "zod";
 import ExcelJS from "exceljs";
@@ -189,6 +190,7 @@ export const submitSurveyorEntryHandler = asyncHandler(async (req: Request, res:
   if (!survey || survey.status !== "assigned_to_tax_surveyor" || survey.assigned_to_tax_surveyor_username !== req.admin!.username) {
     throw ApiError.badRequest("This holding isn't currently assigned to you awaiting survey entry.");
   }
+  await assertNoPendingAlreadyRegistered({ holdingNo: paramsParsed.data.holdingNo });
 
   await applySurveyEntry(paramsParsed.data.holdingNo, bodyParsed.data, req.admin!.displayName);
   const updated = await migratedHoldingSurveyRepository.recordSurveyorSubmission(paramsParsed.data.holdingNo, req.admin!.username, req.admin!.displayName);
