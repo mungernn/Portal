@@ -374,6 +374,7 @@ import { getReceiptSearch } from "../controllers/receiptSearch.controller";
 import {
   getAlreadyRegistered,
   getAlreadyRegisteredCount,
+  getSurveyProgress,
   getWardHoldingsList,
   getWardHoldingsWards,
   postDecideAlreadyRegistered,
@@ -904,6 +905,8 @@ adminRouter.post("/already-registered/:id/decide", postDecideAlreadyRegistered);
 // Ward holdings list for surveyors - print / Excel (wardHoldingsList.service.ts; ward scope checked there).
 adminRouter.get("/ward-holdings-list/wards", getWardHoldingsWards);
 adminRouter.get("/ward-holdings-list", getWardHoldingsList);
+// MIG survey entries pending at each desk, ward-wise (surveyProgress.service.ts; roles checked there).
+adminRouter.get("/survey-progress", getSurveyProgress);
 
 // Property resurvey flags - raised by Tax Collectors during
 // collection when a holding's recorded details look different from

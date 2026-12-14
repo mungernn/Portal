@@ -69,7 +69,7 @@ import { ADMIN_ROLE_LABELS } from "@/lib/admin-auth";
 import { fetchKycPending } from "@/lib/staff-kyc-api";
 import { fetchSettlementPendingCount } from "@/lib/historical-payment-api";
 import { fetchResolutionsWaiting } from "@/lib/holding-import-api";
-import { fetchAlreadyRegisteredCount } from "@/lib/survey-field-api";
+import { fetchAlreadyRegisteredCount, fetchSurveyProgress, type SurveyProgressCounts } from "@/lib/survey-field-api";
 import { fetchMigMyCount, setMigOperatorLogin } from "@/lib/mig-records-api";
 import { fetchTlPrintCount, fetchTlRemovalCount } from "@/lib/tl-notice-api";
 import { fetchCollectionIssueCounts } from "@/lib/collection-issue-api";
@@ -96,6 +96,7 @@ export default function AdminDashboardPage() {
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
   const [resolutionsWaiting, setResolutionsWaiting] = useState<number | null>(null);
   const [alreadyRegisteredPending, setAlreadyRegisteredPending] = useState<number | null>(null);
+  const [surveyProgress, setSurveyProgress] = useState<SurveyProgressCounts | null>(null);
 
   useEffect(() => {
     // The Agency Operator has its own small dashboard and none of these desks.
@@ -160,6 +161,11 @@ export default function AdminDashboardPage() {
       fetchResolutionsWaiting()
         .then((w) => setResolutionsWaiting(w.total))
         .catch(() => setResolutionsWaiting(null));
+    }
+    if (["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role)) {
+      fetchSurveyProgress()
+        .then((r) => setSurveyProgress(r.totals))
+        .catch(() => setSurveyProgress(null));
     }
     if (admin.role === "tax_daroga") {
       fetchAlreadyRegisteredCount()
@@ -428,6 +434,30 @@ export default function AdminDashboardPage() {
         <p className="mb-8 text-sm text-slate-500">Signed in as {ADMIN_ROLE_LABELS[admin.role]}.</p>
 
         <ProgressReportCard role={admin.role} />
+        {surveyProgress && (
+          <Link
+            href="/admin/survey-progress"
+            className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm hover:border-nnm-blue"
+          >
+            <span className="font-semibold text-slate-900">MIG survey entries pending</span>
+            <span>
+              Tax Daroga <b className="text-amber-700">{surveyProgress.withTaxDaroga}</b>
+            </span>
+            <span>
+              City Manager (final) <b className="text-amber-700">{surveyProgress.withCityManager}</b>
+            </span>
+            <span>
+              Sent back <b className="text-red-700">{surveyProgress.sentBack}</b>
+            </span>
+            <span>
+              Not yet entered <b>{surveyProgress.toEnter + surveyProgress.notSubmitted}</b>
+            </span>
+            <span>
+              Finalized <b className="text-green-700">{surveyProgress.finalized}</b>
+            </span>
+            <span className="ml-auto text-xs font-semibold text-nnm-blue">Ward-wise →</span>
+          </Link>
+        )}
 
         {(isMutationChainRole || admin.role === "city_manager") && <MutationPendingSummary highlight={admin.role} />}
 

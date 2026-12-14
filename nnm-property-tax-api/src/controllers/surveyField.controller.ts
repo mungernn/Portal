@@ -10,6 +10,7 @@ import {
   reportSurveyAlreadyRegistered,
 } from "../services/surveyAlreadyRegistered.service";
 import { wardHoldingsList, wardHoldingsWards } from "../services/wardHoldingsList.service";
+import { surveyProgress } from "../services/surveyProgress.service";
 
 const reportBody = z.object({
   existingHoldingNo: z.string().trim().min(1).max(64),
@@ -60,4 +61,9 @@ export const getWardHoldingsList = asyncHandler(async (req: Request, res: Respon
   const w = z.string().trim().min(1).max(20).safeParse(req.query.ward);
   if (!w.success) throw ApiError.badRequest("Choose a ward.");
   res.json(await wardHoldingsList(req.admin!, w.data));
+});
+
+/** GET /admin/survey-progress - MIG survey entries pending at each desk, ward-wise. */
+export const getSurveyProgress = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await surveyProgress(req.admin!));
 });

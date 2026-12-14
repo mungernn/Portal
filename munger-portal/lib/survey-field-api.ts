@@ -90,3 +90,20 @@ export const fetchWardHoldingsWards = () =>
 
 export const fetchWardHoldingsList = (ward: string) =>
   call<{ ward: string; holdings: WardHoldingRow[]; truncated: boolean }>(`/admin/ward-holdings-list?ward=${encodeURIComponent(ward)}`);
+
+// ---------- Survey progress ----------
+
+export interface SurveyProgressCounts {
+  toEnter: number;
+  notSubmitted: number;
+  withTaxDaroga: number;
+  withCityManager: number;
+  withOther: number;
+  sentBack: number;
+  finalized: number;
+}
+
+export const fetchSurveyProgress = () =>
+  call<{ wards: (SurveyProgressCounts & { ward: string })[]; totals: SurveyProgressCounts; oldestDays: Record<string, number | null> }>(
+    "/admin/survey-progress",
+  );
