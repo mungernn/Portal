@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { guardManualMark } from "../services/faceAttendance.service";
+
+const overrideSchema = z.object({ overrideReason: z.string().trim().max(300).optional() });
 import { getWardAssistantsToday, markAssistantIn, markAssistantAbsent, markAssistantOut } from "../services/fieldAssistantAttendance.service";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
@@ -33,7 +36,9 @@ const assistantIdParamSchema = z.object({ assistantId: z.coerce.number().int().p
 export const postMarkAssistantIn = asyncHandler(async (req: Request, res: Response) => {
   const parsed = assistantIdParamSchema.safeParse(req.params);
   if (!parsed.success) throw ApiError.badRequest("Invalid assistant id");
+  const record = await guardManualMark(req.attendanceUser!, parsed.data.assistantId, "in", overrideSchema.safeParse(req.body ?? {}).data?.overrideReason, "assistant");
   const result = await markAssistantIn(req.attendanceUser!, parsed.data.assistantId);
+  await record();
   res.status(200).json({ success: true, ...result });
 });
 
@@ -51,6 +56,8 @@ export const postMarkAssistantAbsent = asyncHandler(async (req: Request, res: Re
 export const postMarkAssistantOut = asyncHandler(async (req: Request, res: Response) => {
   const parsed = assistantIdParamSchema.safeParse(req.params);
   if (!parsed.success) throw ApiError.badRequest("Invalid assistant id");
+  const record = await guardManualMark(req.attendanceUser!, parsed.data.assistantId, "out", overrideSchema.safeParse(req.body ?? {}).data?.overrideReason, "assistant");
   const result = await markAssistantOut(req.attendanceUser!, parsed.data.assistantId);
+  await record();
   res.status(200).json({ success: true, ...result });
 });

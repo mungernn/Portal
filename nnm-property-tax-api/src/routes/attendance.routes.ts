@@ -323,7 +323,7 @@ attendanceRouter.get(
   getAttendanceDashboardSummaryHandler,
 );
 
-// --- Face-verified attendance (Safai field staff). See faceAttendance.service.ts. ---
+// --- Face-verified attendance (Safai field staff, drivers, assistants). See faceAttendance.service.ts. ---
 attendanceRouter.get("/face/config", requireAttendanceRole(), getFaceConfig);
 attendanceRouter.post("/face/challenge", requireAttendanceRole([...new Set([...FACE_MARK_ROLES, ...FACE_ENROL_ROLES])]), postFaceChallenge);
 attendanceRouter.post("/face/punch", requireAttendanceRole(FACE_MARK_ROLES), postFacePunch);

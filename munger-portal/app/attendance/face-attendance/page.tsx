@@ -27,6 +27,7 @@ import {
   removeFaceEnrolment,
   reviewFacePunch,
   type FaceEnrolmentStatus,
+  type FacePersonType,
   type FaceReviewEntry,
   type FaceSummaryWard,
 } from "@/lib/face-attendance-api";
@@ -363,15 +364,26 @@ function PhotoModal({ title, photos, onClose, s }: { title: string; photos: { la
   );
 }
 
+const PERSON_GROUPS: { type: FacePersonType; en: string; hi: string }[] = [
+  { type: "staff", en: "Safai staff", hi: "सफाई कर्मी" },
+  { type: "driver", en: "Drivers", hi: "चालक" },
+  { type: "assistant", en: "Assistants", hi: "सहायक" },
+];
+
 function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf }) {
+  // Safai staff, drivers or their assistants (Dec 2026).
+  const [group, setGroup] = useState<FacePersonType>("staff");
+  const hindi = s.enrol !== STRINGS.en.enrol;
   const [rows, setRows] = useState<FaceEnrolmentStatus[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enrolFor, setEnrolFor] = useState<FaceEnrolmentStatus | null>(null);
   const [photo, setPhoto] = useState<{ name: string; src: string | null } | null>(null);
 
   const load = useCallback(() => {
-    fetchWardFaceEnrolments(wardId).then(setRows).catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [wardId]);
+    fetchWardFaceEnrolments(wardId, group)
+      .then(setRows)
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, [wardId, group]);
   useEffect(() => {
     setRows(null);
     load();
@@ -380,17 +392,41 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
   async function remove(r: FaceEnrolmentStatus) {
     if (!window.confirm(s.confirmRemove)) return;
     try {
-      await removeFaceEnrolment(r.staffId);
+      await removeFaceEnrolment(r.staffId, group);
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
   }
 
-  if (!rows) return <Loader2 className="h-5 w-5 animate-spin text-slate-400" />;
+  const groupPicker = (
+    <div className="mb-3 flex flex-wrap gap-2">
+      {PERSON_GROUPS.map((g) => (
+        <button
+          key={g.type}
+          type="button"
+          onClick={() => {
+            setRows(null);
+            setGroup(g.type);
+          }}
+          className={`rounded-full px-3 py-1 text-xs font-semibold ${group === g.type ? "bg-slate-800 text-white" : "border border-slate-300 bg-white text-slate-700"}`}
+        >
+          {hindi ? g.hi : g.en}
+        </button>
+      ))}
+    </div>
+  );
+  if (!rows)
+    return (
+      <>
+        {groupPicker}
+        <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
+      </>
+    );
   const done = rows.filter((r) => r.enrolledAt).length;
   return (
     <>
+      {groupPicker}
       <ErrorBox text={error} />
       <p className="mb-3 text-sm text-slate-600">
         <b>{done}</b> / {rows.length} {s.enrolledCount}
@@ -423,7 +459,7 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
               {r.enrolledAt && (
                 <>
                   <button
-                    onClick={async () => setPhoto({ name: r.name, src: (await fetchEnrolmentPhoto(r.staffId)).photo })}
+                    onClick={async () => setPhoto({ name: r.name, src: (await fetchEnrolmentPhoto(r.staffId, group)).photo })}
                     className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600"
                   >
                     <Eye className="h-3.5 w-3.5" /> {s.view}
@@ -440,6 +476,7 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
       {enrolFor && (
         <FaceCaptureDialog
           staffId={enrolFor.staffId}
+          personType={group}
           staffName={nameOf(enrolFor.name, enrolFor.nameHi)}
           purpose="enrol"
           onClose={() => {
@@ -506,7 +543,9 @@ function ReviewTab({ s, username }: { s: S; username: string }) {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <div className="font-semibold text-slate-900">
-                    {r.name} <span className="font-normal text-slate-500">- {r.wardName} - {r.date} - {r.action.toUpperCase()}</span>
+                    {r.name}
+                    {r.personType && r.personType !== "staff" ? ` (${r.personType === "driver" ? "Driver" : "Assistant"})` : ""}{" "}
+                    <span className="font-normal text-slate-500">- {r.wardName} - {r.date} - {r.action.toUpperCase()}</span>
                   </div>
                   <div className="text-xs text-slate-500">
                     {s.by} {r.markedBy} ({r.markedByRole.replace(/_/g, " ")}) {new Date(r.createdAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata" })}

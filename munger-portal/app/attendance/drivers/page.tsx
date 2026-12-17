@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Loader2, LogIn, LogOut, UserX, Users, BookOpen } from "lucide-react";
 import { AttendanceHeader } from "@/components/attendance/attendance-header";
+import { FaceCaptureDialog } from "@/components/attendance/face-capture-dialog";
+import { fetchFaceConfig } from "@/lib/face-attendance-api";
 import { useAttendanceGuard } from "@/lib/use-attendance-guard";
 import { useAttendanceLang, type AttendanceLang } from "@/lib/attendance-i18n";
 import { transliterateName } from "@/lib/hindi-name-transliterate";
@@ -95,6 +97,14 @@ export default function DriverSupervisorAttendancePage() {
   const [drivers, setDrivers] = useState<WardDriverToday[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actingId, setActingId] = useState<number | null>(null);
+  // Face attendance: an enrolled person is marked through the camera (face match + head-turn), or by hand with a reason.
+  const [faceEnabled, setFaceEnabled] = useState(false);
+  const [faceFor, setFaceFor] = useState<{ id: number; name: string; purpose: "in" | "out" } | null>(null);
+  useEffect(() => {
+    fetchFaceConfig()
+      .then((c) => setFaceEnabled(c.enabled))
+      .catch(() => setFaceEnabled(false));
+  }, []);
 
   async function loadDrivers() {
     if (!user?.wardId) return;
@@ -114,6 +124,11 @@ export default function DriverSupervisorAttendancePage() {
   }, [user]);
 
   async function handleMarkIn(driverId: number) {
+    const fp = faceEnabled ? drivers?.find((x) => Number(x.driverId) === Number(driverId) && x.faceEnrolled) : undefined;
+    if (fp) {
+      setFaceFor({ id: Number(driverId), name: fp.name, purpose: "in" });
+      return;
+    }
     setActingId(driverId);
     setError(null);
     try {
@@ -140,6 +155,11 @@ export default function DriverSupervisorAttendancePage() {
   }
 
   async function handleMarkOut(driverId: number) {
+    const fp = faceEnabled ? drivers?.find((x) => Number(x.driverId) === Number(driverId) && x.faceEnrolled) : undefined;
+    if (fp) {
+      setFaceFor({ id: Number(driverId), name: fp.name, purpose: "out" });
+      return;
+    }
     setActingId(driverId);
     setError(null);
     try {
@@ -197,6 +217,9 @@ export default function DriverSupervisorAttendancePage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900">{lang === "hi" ? (d.nameHi || transliterateName(d.name)) : d.name}</span>
+                    {faceEnabled && d.faceEnrolled && (
+                      <span className="ml-1 inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-nnm-blue">Face</span>
+                    )}
                     {statusBadge(d.status, lang)}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-400">
@@ -253,6 +276,26 @@ export default function DriverSupervisorAttendancePage() {
           </div>
         )}
       </main>
+      {faceFor && (
+        <FaceCaptureDialog
+          staffId={faceFor.id}
+          personType="driver"
+          staffName={faceFor.name}
+          purpose={faceFor.purpose}
+          onClose={() => {
+            setFaceFor(null);
+            void loadDrivers();
+          }}
+          onDone={() => {
+            setFaceFor(null);
+            void loadDrivers();
+          }}
+          onManual={async (reason) => {
+            if (faceFor.purpose === "in") await markDriverIn(faceFor.id, reason);
+            else await markDriverOut(faceFor.id, reason);
+          }}
+        />
+      )}
     </div>
   );
 }

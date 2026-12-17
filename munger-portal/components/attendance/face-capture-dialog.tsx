@@ -9,6 +9,7 @@ import {
   lookAlikeOf,
   removeFaceEnrolment,
   submitFaceEnrol,
+  type FacePersonType,
   submitFacePunch,
   type FaceChallenge,
   type FaceLookAlike,
@@ -102,6 +103,8 @@ type Step = "consent" | "front" | "turn" | "checking" | "done" | "failed" | "man
 
 export interface FaceCaptureDialogProps {
   staffId: number;
+  /** Safai staff (default), driver or assistant. */
+  personType?: FacePersonType;
   staffName: string;
   purpose: FacePurpose;
   onClose: () => void;
@@ -143,7 +146,7 @@ function brightness(b64: string): Promise<number> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function FaceCaptureDialog({ staffId, staffName, purpose, onClose, onDone, onManual }: FaceCaptureDialogProps) {
+export function FaceCaptureDialog({ staffId, personType = "staff", staffName, purpose, onClose, onDone, onManual }: FaceCaptureDialogProps) {
   const { lang } = useAttendanceLang();
   const s = STRINGS[lang];
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -162,7 +165,7 @@ export function FaceCaptureDialog({ staffId, staffName, purpose, onClose, onDone
   const [dup, setDup] = useState<(FaceLookAlike & { photo: string | null }) | null>(null);
   const [dupReason, setDupReason] = useState("");
   // "Enrol anyway" chosen on the look-alike screen: kept if the photos have to be taken again.
-  const [anyway, setAnyway] = useState<{ staffId: number; reason: string } | null>(null);
+  const [anyway, setAnyway] = useState<{ staffId: number; reason: string; personType?: FacePersonType } | null>(null);
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -191,12 +194,12 @@ export function FaceCaptureDialog({ staffId, staffName, purpose, onClose, onDone
     setMessage(null);
     setError(null);
     try {
-      setChallenge(await createFaceChallenge(staffId, purpose));
+      setChallenge(await createFaceChallenge(staffId, purpose, personType));
       setStep(purpose === "enrol" && step === "consent" ? "consent" : "front");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
-  }, [staffId, purpose, step]);
+  }, [staffId, personType, purpose, step]);
 
   useEffect(() => {
     void newChallenge();
@@ -221,7 +224,7 @@ export function FaceCaptureDialog({ staffId, staffName, purpose, onClose, onDone
     } catch (err) {
       const d = lookAlikeOf(err);
       if (!d) throw err;
-      const photo = await fetchEnrolmentPhoto(d.other.staffId)
+      const photo = await fetchEnrolmentPhoto(d.other.staffId, d.other.personType ?? "staff")
         .then((r) => r.photo)
         .catch(() => null);
       setDup({ ...d, photo });
@@ -290,8 +293,8 @@ export function FaceCaptureDialog({ staffId, staffName, purpose, onClose, onDone
     setBusy(true);
     setError(null);
     try {
-      if (how === "wrong") await removeFaceEnrolment(dup.other.staffId);
-      const choice = how === "different" ? { staffId: dup.other.staffId, reason: dupReason.trim() } : undefined;
+      if (how === "wrong") await removeFaceEnrolment(dup.other.staffId, dup.other.personType ?? "staff");
+      const choice = how === "different" ? { staffId: dup.other.staffId, reason: dupReason.trim(), personType: dup.other.personType } : undefined;
       if (choice) setAnyway(choice);
       const r = await submitFaceEnrol(challenge.challengeId, enrolFrames, true, choice);
       setMessage(r.flagged ? s.flagged : s.enrolled);

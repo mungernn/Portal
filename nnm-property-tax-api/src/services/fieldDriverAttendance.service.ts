@@ -5,6 +5,7 @@ import { assetRepository } from "../repositories/asset.repository";
 import { istDateString, istTimeString, istShiftStartToday } from "../utils/istDate";
 import { isTotoLabel } from "../utils/totoVehicle";
 import { ApiError } from "../utils/ApiError";
+import { enrolledStaffIds } from "./faceAttendance.service";
 import type { AttendanceTokenPayload, FieldDriverRow } from "../types/attendance.types";
 
 export type DriverWardFilter = "all" | "excludeToto" | "totoOnly";
@@ -18,6 +19,8 @@ export interface WardDriverToday {
   inTime: string | null;
   outTime: string | null;
   status: string | null;
+  /** Face enrolled - marked through face verification (or by hand with a reason). */
+  faceEnrolled: boolean;
 }
 
 export async function getWardDriversToday(wardId: number, filter: DriverWardFilter = "all"): Promise<WardDriverToday[]> {
@@ -28,6 +31,7 @@ export async function getWardDriversToday(wardId: number, filter: DriverWardFilt
         ? await fieldDriverRepository.listTotoByWard(wardId)
         : await fieldDriverRepository.listByWard(wardId);
   const today = istDateString();
+  const enrolled = await enrolledStaffIds(wardId, "driver");
   const todaysAttendance = await fieldDriverAttendanceRepository.listForWardOnDate(wardId, today);
   const byDriverId = new Map(todaysAttendance.map((a) => [a.driver_id, a]));
 
@@ -43,6 +47,7 @@ export async function getWardDriversToday(wardId: number, filter: DriverWardFilt
     const rec = byDriverId.get(d.id);
     const shift = d.shift_id ? shiftById.get(d.shift_id) : undefined;
     return {
+      faceEnrolled: enrolled.has(Number(d.id)),
       driverId: d.id,
       name: d.name,
       nameHi: d.name_hi,
@@ -68,7 +73,7 @@ async function isDriverToto(driver: FieldDriverRow): Promise<boolean> {
  * repository's listByWardExcludingToto/listTotoByWard. attendance_admin
  * is unrestricted, matching the pre-existing behavior for that role.
  */
-async function assertWardAccess(user: AttendanceTokenPayload, driver: FieldDriverRow): Promise<void> {
+export async function assertWardAccess(user: AttendanceTokenPayload, driver: FieldDriverRow): Promise<void> {
   if (user.role === "attendance_admin") return;
 
   const toto = await isDriverToto(driver);

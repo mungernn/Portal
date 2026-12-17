@@ -7,6 +7,7 @@ import { assetRepository } from "../repositories/asset.repository";
 import { istDateString, istTimeString, istShiftStartToday } from "../utils/istDate";
 import { isTotoLabel } from "../utils/totoVehicle";
 import { ApiError } from "../utils/ApiError";
+import { enrolledStaffIds } from "./faceAttendance.service";
 import type { AttendanceTokenPayload } from "../types/attendance.types";
 
 export type AssistantWardFilter = "all" | "excludeToto" | "totoOnly";
@@ -20,6 +21,8 @@ export interface WardAssistantToday {
   inTime: string | null;
   outTime: string | null;
   status: string | null;
+  /** Face enrolled - marked through face verification (or by hand with a reason). */
+  faceEnrolled: boolean;
 }
 
 export async function getWardAssistantsToday(wardId: number, filter: AssistantWardFilter = "all"): Promise<WardAssistantToday[]> {
@@ -30,6 +33,7 @@ export async function getWardAssistantsToday(wardId: number, filter: AssistantWa
         ? await fieldAssistantRepository.listTotoByWard(wardId)
         : await fieldAssistantRepository.listByWard(wardId);
   const today = istDateString();
+  const enrolled = await enrolledStaffIds(wardId, "assistant");
   const todaysAttendance = await fieldAssistantAttendanceRepository.listForWardOnDate(wardId, today);
   const byAssistantId = new Map(todaysAttendance.map((a) => [a.assistant_id, a]));
 
@@ -40,6 +44,7 @@ export async function getWardAssistantsToday(wardId: number, filter: AssistantWa
     const rec = byAssistantId.get(a.id);
     const shift = a.shift_id ? shiftById.get(a.shift_id) : undefined;
     return {
+      faceEnrolled: enrolled.has(Number(a.id)),
       assistantId: a.id,
       name: a.name,
       nameHi: a.name_hi,
@@ -66,7 +71,7 @@ async function isAssistantToto(assistant: FieldAssistantRow): Promise<boolean> {
  * other assistant stays with the driver_supervisor. attendance_admin is
  * unrestricted, matching the pre-existing behavior for that role.
  */
-async function assertWardAccess(user: AttendanceTokenPayload, assistant: FieldAssistantRow): Promise<void> {
+export async function assertWardAccess(user: AttendanceTokenPayload, assistant: FieldAssistantRow): Promise<void> {
   if (user.role === "attendance_admin") return;
 
   const toto = await isAssistantToto(assistant);

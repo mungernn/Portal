@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
 import { z } from "zod";
+import { guardManualMark } from "../services/faceAttendance.service";
+
+const overrideSchema = z.object({ overrideReason: z.string().trim().max(300).optional() });
 import { getWardDriversToday, markDriverIn, markDriverAbsent, markDriverOut } from "../services/fieldDriverAttendance.service";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
@@ -32,7 +35,15 @@ const driverIdParamSchema = z.object({ driverId: z.coerce.number().int().positiv
 export const postMarkDriverIn = asyncHandler(async (req: Request, res: Response) => {
   const parsed = driverIdParamSchema.safeParse(req.params);
   if (!parsed.success) throw ApiError.badRequest("Invalid driver id");
+  const record = await guardManualMark(
+    req.attendanceUser!,
+    parsed.data.driverId,
+    "in",
+    overrideSchema.safeParse(req.body ?? {}).data?.overrideReason,
+    "driver",
+  );
   const result = await markDriverIn(req.attendanceUser!, parsed.data.driverId);
+  await record();
   res.status(200).json({ success: true, ...result });
 });
 
@@ -50,6 +61,14 @@ export const postMarkDriverAbsent = asyncHandler(async (req: Request, res: Respo
 export const postMarkDriverOut = asyncHandler(async (req: Request, res: Response) => {
   const parsed = driverIdParamSchema.safeParse(req.params);
   if (!parsed.success) throw ApiError.badRequest("Invalid driver id");
+  const record = await guardManualMark(
+    req.attendanceUser!,
+    parsed.data.driverId,
+    "out",
+    overrideSchema.safeParse(req.body ?? {}).data?.overrideReason,
+    "driver",
+  );
   const result = await markDriverOut(req.attendanceUser!, parsed.data.driverId);
+  await record();
   res.status(200).json({ success: true, ...result });
 });

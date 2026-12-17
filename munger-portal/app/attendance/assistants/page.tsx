@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, Loader2, LogIn, LogOut, UserX, Truck } from "lucide-react";
 import { AttendanceHeader } from "@/components/attendance/attendance-header";
+import { FaceCaptureDialog } from "@/components/attendance/face-capture-dialog";
+import { fetchFaceConfig } from "@/lib/face-attendance-api";
 import { useAttendanceGuard } from "@/lib/use-attendance-guard";
 import { fetchWardAssistantsToday, markAssistantIn, markAssistantAbsent, markAssistantOut, type WardAssistantToday } from "@/lib/attendance-api";
 
@@ -30,6 +32,14 @@ export default function DriverSupervisorAssistantAttendancePage() {
   const [assistants, setAssistants] = useState<WardAssistantToday[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actingId, setActingId] = useState<number | null>(null);
+  // Face attendance: an enrolled person is marked through the camera (face match + head-turn), or by hand with a reason.
+  const [faceEnabled, setFaceEnabled] = useState(false);
+  const [faceFor, setFaceFor] = useState<{ id: number; name: string; purpose: "in" | "out" } | null>(null);
+  useEffect(() => {
+    fetchFaceConfig()
+      .then((c) => setFaceEnabled(c.enabled))
+      .catch(() => setFaceEnabled(false));
+  }, []);
 
   async function loadAssistants() {
     if (!user?.wardId) return;
@@ -49,6 +59,11 @@ export default function DriverSupervisorAssistantAttendancePage() {
   }, [user]);
 
   async function handleMarkIn(assistantId: number) {
+    const fp = faceEnabled ? assistants?.find((x) => Number(x.assistantId) === Number(assistantId) && x.faceEnrolled) : undefined;
+    if (fp) {
+      setFaceFor({ id: Number(assistantId), name: fp.name, purpose: "in" });
+      return;
+    }
     setActingId(assistantId);
     setError(null);
     try {
@@ -75,6 +90,11 @@ export default function DriverSupervisorAssistantAttendancePage() {
   }
 
   async function handleMarkOut(assistantId: number) {
+    const fp = faceEnabled ? assistants?.find((x) => Number(x.assistantId) === Number(assistantId) && x.faceEnrolled) : undefined;
+    if (fp) {
+      setFaceFor({ id: Number(assistantId), name: fp.name, purpose: "out" });
+      return;
+    }
     setActingId(assistantId);
     setError(null);
     try {
@@ -126,6 +146,9 @@ export default function DriverSupervisorAssistantAttendancePage() {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="font-semibold text-slate-900">{a.name}</span>
+                    {faceEnabled && a.faceEnrolled && (
+                      <span className="ml-1 inline-flex items-center rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-nnm-blue">Face</span>
+                    )}
                     {statusBadge(a.status)}
                   </div>
                   <div className="mt-0.5 text-xs text-slate-400">
@@ -180,6 +203,26 @@ export default function DriverSupervisorAssistantAttendancePage() {
           </div>
         )}
       </main>
+      {faceFor && (
+        <FaceCaptureDialog
+          staffId={faceFor.id}
+          personType="assistant"
+          staffName={faceFor.name}
+          purpose={faceFor.purpose}
+          onClose={() => {
+            setFaceFor(null);
+            void loadAssistants();
+          }}
+          onDone={() => {
+            setFaceFor(null);
+            void loadAssistants();
+          }}
+          onManual={async (reason) => {
+            if (faceFor.purpose === "in") await markAssistantIn(faceFor.id, reason);
+            else await markAssistantOut(faceFor.id, reason);
+          }}
+        />
+      )}
     </div>
   );
 }

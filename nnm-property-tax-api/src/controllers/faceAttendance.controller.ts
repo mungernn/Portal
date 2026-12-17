@@ -18,15 +18,20 @@ import {
 
 const idParam = z.object({ id: z.coerce.number().int().positive() });
 const dateStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Safai staff (default), driver or assistant - migration 223. */
+const personType = z.enum(["staff", "driver", "assistant"]).default("staff");
+const typeOf = (req: Request) => personType.catch("staff").parse(req.query.type);
 
 export const getFaceConfig = asyncHandler(async (_req: Request, res: Response) => {
   res.json(faceConfig());
 });
 
 export const postFaceChallenge = asyncHandler(async (req: Request, res: Response) => {
-  const b = z.object({ staffId: z.coerce.number().int().positive(), purpose: z.enum(["in", "out", "enrol"]) }).safeParse(req.body);
+  const b = z
+    .object({ staffId: z.coerce.number().int().positive(), purpose: z.enum(["in", "out", "enrol"]), personType })
+    .safeParse(req.body);
   if (!b.success) throw ApiError.badRequest("Invalid request");
-  res.json(await createChallenge(req.attendanceUser!, b.data.staffId, b.data.purpose));
+  res.json(await createChallenge(req.attendanceUser!, b.data.staffId, b.data.purpose, b.data.personType));
 });
 
 const photosSchema = z.object({ challengeId: z.string().uuid(), frontImage: z.string().min(100), turnImage: z.string().min(100) });
@@ -47,7 +52,9 @@ export const postFaceEnrol = asyncHandler(async (req: Request, res: Response) =>
       frontImage: z.string().min(100).optional(),
       turnImage: z.string().min(100).optional(),
       consent: z.boolean(),
-      differentFrom: z.object({ staffId: z.coerce.number().int().positive(), reason: z.string().trim().max(300).default("") }).optional(),
+      differentFrom: z
+        .object({ staffId: z.coerce.number().int().positive(), reason: z.string().trim().max(300).default(""), personType: personType.optional() })
+        .optional(),
     })
     .safeParse(req.body);
   if (!b.success) throw ApiError.badRequest("The photo and the consent tick are required.");
@@ -59,19 +66,19 @@ export const postFaceEnrol = asyncHandler(async (req: Request, res: Response) =>
 export const deleteFaceEnrolment = asyncHandler(async (req: Request, res: Response) => {
   const p = idParam.safeParse({ id: req.params.staffId });
   if (!p.success) throw ApiError.badRequest("Invalid staff id");
-  res.json(await removeEnrolment(req.attendanceUser!, p.data.id));
+  res.json(await removeEnrolment(req.attendanceUser!, p.data.id, typeOf(req)));
 });
 
 export const getWardFaceEnrolments = asyncHandler(async (req: Request, res: Response) => {
   const p = idParam.safeParse({ id: req.params.wardId });
   if (!p.success) throw ApiError.badRequest("Invalid ward id");
-  res.json({ staff: await wardEnrolmentStatus(p.data.id) });
+  res.json({ staff: await wardEnrolmentStatus(p.data.id, typeOf(req)) });
 });
 
 export const getFaceEnrolmentPhoto = asyncHandler(async (req: Request, res: Response) => {
   const p = idParam.safeParse({ id: req.params.staffId });
   if (!p.success) throw ApiError.badRequest("Invalid staff id");
-  res.json(await enrolmentPhoto(p.data.id));
+  res.json(await enrolmentPhoto(p.data.id, typeOf(req)));
 });
 
 export const getFaceReview = asyncHandler(async (req: Request, res: Response) => {

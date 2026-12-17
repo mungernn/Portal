@@ -16,9 +16,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 /** Enrolment refused because the face looks like a worker already enrolled (see FaceCaptureDialog). */
+/** Safai staff (default), driver or assistant. */
+export type FacePersonType = "staff" | "driver" | "assistant";
+
 export interface FaceLookAlike {
   code: "possible_duplicate";
-  other: { staffId: number; name: string; ward: string | null };
+  other: { staffId: number; personType?: FacePersonType; name: string; ward: string | null };
   similarity: number;
 }
 
@@ -46,13 +49,19 @@ export function fetchFaceConfig(): Promise<{ enabled: boolean }> {
   return configCache;
 }
 
-export const createFaceChallenge = (staffId: number, purpose: FacePurpose) => call<FaceChallenge>("POST", "/attendance/face/challenge", { staffId, purpose });
+export const createFaceChallenge = (staffId: number, purpose: FacePurpose, personType: FacePersonType = "staff") =>
+  call<FaceChallenge>("POST", "/attendance/face/challenge", { staffId, purpose, personType });
 
 export const submitFacePunch = (challengeId: string, frontImage: string, turnImage: string) =>
   call<FacePunchResult>("POST", "/attendance/face/punch", { challengeId, frontImage, turnImage });
 
 /** Registration: 1-3 frames of the one "look straight" step - the server keeps every usable frame. */
-export const submitFaceEnrol = (challengeId: string, images: string[], consent: boolean, differentFrom?: { staffId: number; reason: string }) =>
+export const submitFaceEnrol = (
+  challengeId: string,
+  images: string[],
+  consent: boolean,
+  differentFrom?: { staffId: number; reason: string; personType?: FacePersonType },
+) =>
   call<{ enrolled: true; name: string; reEnrolled: boolean; flagged: boolean; framesKept?: number }>("POST", "/attendance/face/enrol", {
     challengeId,
     images,
@@ -62,6 +71,7 @@ export const submitFaceEnrol = (challengeId: string, images: string[], consent: 
 
 export interface FaceEnrolmentStatus {
   staffId: number;
+  personType?: FacePersonType;
   name: string;
   nameHi: string | null;
   enrolledAt: string | null;
@@ -70,16 +80,19 @@ export interface FaceEnrolmentStatus {
   lookAlike: { staffId: number; name: string; ward: string | null; similarity: number; reason: string } | null;
 }
 
-export const fetchWardFaceEnrolments = (wardId: number) =>
-  call<{ staff: FaceEnrolmentStatus[] }>("GET", `/attendance/face/ward/${wardId}/enrolments`).then((r) => r.staff);
+export const fetchWardFaceEnrolments = (wardId: number, type: FacePersonType = "staff") =>
+  call<{ staff: FaceEnrolmentStatus[] }>("GET", `/attendance/face/ward/${wardId}/enrolments?type=${type}`).then((r) => r.staff);
 
-export const removeFaceEnrolment = (staffId: number) => call<{ removed: true }>("DELETE", `/attendance/face/enrolment/${staffId}`);
+export const removeFaceEnrolment = (staffId: number, type: FacePersonType = "staff") =>
+  call<{ removed: true }>("DELETE", `/attendance/face/enrolment/${staffId}?type=${type}`);
 
-export const fetchEnrolmentPhoto = (staffId: number) => call<{ photo: string | null }>("GET", `/attendance/face/enrolment/${staffId}/photo`);
+export const fetchEnrolmentPhoto = (staffId: number, type: FacePersonType = "staff") =>
+  call<{ photo: string | null }>("GET", `/attendance/face/enrolment/${staffId}/photo?type=${type}`);
 
 export interface FaceReviewEntry {
   id: number;
   staffId: number;
+  personType?: FacePersonType;
   name: string;
   wardName: string | null;
   date: string;

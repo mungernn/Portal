@@ -8,11 +8,20 @@ import { istDateString } from "../utils/istDate";
 import { fieldStaffRepository } from "../repositories/fieldStaff.repository";
 import { fieldStaffAttendanceRepository } from "../repositories/fieldStaffAttendance.repository";
 import { markStaffIn, markStaffOut } from "./fieldStaffAttendance.service";
+import { fieldDriverRepository } from "../repositories/fieldDriver.repository";
+import { fieldAssistantRepository } from "../repositories/fieldAssistant.repository";
+import { fieldDriverAttendanceRepository } from "../repositories/fieldDriverAttendance.repository";
+import { fieldAssistantAttendanceRepository } from "../repositories/fieldAssistantAttendance.repository";
+import { assertWardAccess as assertDriverAccess, markDriverIn, markDriverOut } from "./fieldDriverAttendance.service";
+import { assertWardAccess as assertAssistantAccess, markAssistantIn, markAssistantOut } from "./fieldAssistantAttendance.service";
 import { addExample, deleteExample, deleteSubject, DET_PROB_TURNED, recognizeTop, verifyAgainst, type FaceResult } from "./compreface";
 import type { AttendanceRole, AttendanceTokenPayload } from "../types/attendance.types";
 
 /**
- * Face-verified attendance for Safai field staff.
+ * Face-verified attendance for Safai field staff, and (Dec 2026, migration 223) drivers and their assistants. Every
+ * face table carries a person_type ('staff' | 'driver' | 'assistant'); staff_id is the id in that person's own table.
+ * Drivers / assistants are marked by whoever marks them by hand (Driver Supervisor; ward Jamadar for Toto vehicles;
+ * Attendance Admin) and enrolled by the same officers as Safai staff.
  *
  * Marking: the Jamadar (own ward), Sanitation Prabhari or APSWMO selects the worker and photographs them twice -
  * once looking straight, once with the head turned the way the server asked (random left/right, single-use,
@@ -27,7 +36,11 @@ import type { AttendanceRole, AttendanceTokenPayload } from "../types/attendance
  * reason; those marks are flagged for officer review. Workers not yet enrolled are marked by hand as before.
  */
 
-export const FACE_MARK_ROLES: AttendanceRole[] = ["jamadar", "sanitation_prabhari", "apswmo", "attendance_admin"];
+export const FACE_MARK_ROLES: AttendanceRole[] = ["jamadar", "driver_supervisor", "sanitation_prabhari", "apswmo", "attendance_admin"];
+
+export type PersonType = "staff" | "driver" | "assistant";
+export const PERSON_TYPES: PersonType[] = ["staff", "driver", "assistant"];
+const PERSON_LABEL: Record<PersonType, string> = { staff: "worker", driver: "driver", assistant: "assistant" };
 export const FACE_ENROL_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin"];
 export const FACE_REVIEW_ROLES: AttendanceRole[] = ["apswmo", "sanitation_prabhari", "attendance_admin"];
 
@@ -56,26 +69,65 @@ interface EnrolmentRow {
   enrolled_at: Date;
 }
 
-async function activeEnrolment(staffId: number): Promise<EnrolmentRow | null> {
-  const { rows } = await pool.query<EnrolmentRow>(`SELECT * FROM face_enrolments WHERE staff_id = $1 AND active`, [staffId]);
+async function activeEnrolment(staffId: number, type: PersonType = "staff"): Promise<EnrolmentRow | null> {
+  const { rows } = await pool.query<EnrolmentRow>(`SELECT * FROM face_enrolments WHERE person_type = $2 AND staff_id = $1 AND active`, [staffId, type]);
   return rows[0] ?? null;
 }
 
-/** Ids of workers (of a ward, or all) with an active face enrolment. */
-export async function enrolledStaffIds(wardId?: number): Promise<Set<number>> {
+/** Ids of workers / drivers / assistants (of a ward, or all) with an active face enrolment. */
+export async function enrolledStaffIds(wardId?: number, type: PersonType = "staff"): Promise<Set<number>> {
   const { rows } = await pool.query<{ staff_id: string }>(
-    `SELECT e.staff_id FROM face_enrolments e JOIN field_staff s ON s.id = e.staff_id
-      WHERE e.active AND ($1::bigint IS NULL OR s.ward_id = $1)`,
-    [wardId ?? null],
+    `SELECT e.staff_id FROM face_enrolments e JOIN face_people s ON s.person_type = e.person_type AND s.id = e.staff_id
+      WHERE e.active AND e.person_type = $2 AND ($1::bigint IS NULL OR s.ward_id = $1)`,
+    [wardId ?? null, type],
   );
   return new Set(rows.map((r) => Number(r.staff_id)));
 }
 
-async function loadStaff(user: AttendanceTokenPayload, staffId: number) {
-  const staff = await fieldStaffRepository.findById(staffId);
-  if (!staff || !staff.active) throw ApiError.notFound("Worker not found.");
-  if (user.role === "jamadar" && Number(user.wardId) !== Number(staff.ward_id)) throw ApiError.badRequest("This worker is not in your ward.");
-  return staff;
+interface Person {
+  id: number;
+  name: string;
+  ward_id: number | null;
+  suspended: boolean;
+}
+
+/**
+ * The person being marked or enrolled, with the same access rules as marking by hand: Safai staff - not the Driver
+ * Supervisor, the Jamadar only in his ward; drivers / assistants - the Driver Supervisor, or the ward Jamadar for Toto
+ * vehicles (enrolment by the officers, any ward).
+ */
+async function loadPerson(user: AttendanceTokenPayload, type: PersonType, id: number, forEnrol = false): Promise<Person> {
+  if (type === "staff") {
+    const staff = await fieldStaffRepository.findById(id);
+    if (!staff || !staff.active) throw ApiError.notFound("Worker not found.");
+    if (user.role === "driver_supervisor") throw new ApiError(403, "The Driver Supervisor marks drivers and assistants only.");
+    if (user.role === "jamadar" && Number(user.wardId) !== Number(staff.ward_id)) throw ApiError.badRequest("This worker is not in your ward.");
+    return { id, name: staff.name, ward_id: staff.ward_id === null ? null : Number(staff.ward_id), suspended: Boolean(staff.suspended) };
+  }
+  if (type === "driver") {
+    const d = await fieldDriverRepository.findById(id);
+    if (!d || !d.active) throw ApiError.notFound("Driver not found.");
+    if (!forEnrol) await assertDriverAccess(user, d);
+    return { id, name: d.name, ward_id: d.ward_id === null ? null : Number(d.ward_id), suspended: false };
+  }
+  const a = await fieldAssistantRepository.findById(id);
+  if (!a || !a.active) throw ApiError.notFound("Assistant not found.");
+  if (!forEnrol) await assertAssistantAccess(user, a);
+  return { id, name: a.name, ward_id: a.ward_id === null ? null : Number(a.ward_id), suspended: false };
+}
+
+async function todaysRecord(type: PersonType, id: number): Promise<{ out_time: unknown } | null> {
+  const d = istDateString();
+  if (type === "driver") return fieldDriverAttendanceRepository.findForDriverOnDate(id, d);
+  if (type === "assistant") return fieldAssistantAttendanceRepository.findForAssistantOnDate(id, d);
+  return fieldStaffAttendanceRepository.findForStaffOnDate(id, d);
+}
+
+function markIn(user: AttendanceTokenPayload, type: PersonType, id: number) {
+  return type === "driver" ? markDriverIn(user, id) : type === "assistant" ? markAssistantIn(user, id) : markStaffIn(user, id);
+}
+function markOut(user: AttendanceTokenPayload, type: PersonType, id: number) {
+  return type === "driver" ? markDriverOut(user, id) : type === "assistant" ? markAssistantOut(user, id) : markStaffOut(user, id);
 }
 
 function decodeImage(b64: string, label: string): Buffer {
@@ -110,16 +162,18 @@ export async function readPhotoDataUrl(rel: string | null): Promise<string | nul
 
 // ---------------------------------------------------------------------------------------------- challenge
 
-export async function createChallenge(user: AttendanceTokenPayload, staffId: number, purpose: "in" | "out" | "enrol") {
+export async function createChallenge(user: AttendanceTokenPayload, staffId: number, purpose: "in" | "out" | "enrol", type: PersonType = "staff") {
   assertEnabled();
   if (purpose === "enrol" ? !FACE_ENROL_ROLES.includes(user.role) : !FACE_MARK_ROLES.includes(user.role)) {
     throw new ApiError(403, purpose === "enrol" ? "Your login cannot enrol faces." : "Your login cannot mark face attendance.");
   }
-  const staff = await loadStaff(user, staffId);
+  const staff = await loadPerson(user, type, staffId, purpose === "enrol");
   if (purpose !== "enrol") {
-    if (!(await activeEnrolment(staffId))) throw ApiError.badRequest("This worker's face is not enrolled yet. Mark manually, and ask the Prabhari/APSWMO to enrol the face.");
+    if (!(await activeEnrolment(staffId, type))) {
+      throw ApiError.badRequest(`This ${PERSON_LABEL[type]}'s face is not enrolled yet. Mark manually, and ask the Prabhari/APSWMO to enrol the face.`);
+    }
     // Fail early (before taking photos) when the mark itself would be refused.
-    const rec = await fieldStaffAttendanceRepository.findForStaffOnDate(staffId, istDateString());
+    const rec = await todaysRecord(type, staffId);
     if (purpose === "in" && rec) throw ApiError.badRequest("Attendance already marked for today.");
     if (purpose === "out" && !rec) throw ApiError.badRequest("Mark in-time first.");
     if (purpose === "out" && rec?.out_time) throw ApiError.badRequest("Out-time already marked.");
@@ -129,22 +183,22 @@ export async function createChallenge(user: AttendanceTokenPayload, staffId: num
   const direction = crypto.randomInt(0, 2) === 0 ? "left" : "right";
   const expiresAt = new Date(Date.now() + (purpose === "enrol" ? ENROL_CHALLENGE_TTL_MS : CHALLENGE_TTL_MS));
   await pool.query(
-    `INSERT INTO face_challenges (id, username, staff_id, purpose, direction, expires_at) VALUES ($1, $2, $3, $4, $5, $6)`,
-    [id, user.username, staffId, purpose, direction, expiresAt],
+    `INSERT INTO face_challenges (id, username, staff_id, purpose, direction, expires_at, person_type) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, user.username, staffId, purpose, direction, expiresAt, type],
   );
   return { challengeId: id, direction, expiresAt: expiresAt.toISOString(), staffName: staff.name };
 }
 
 async function claimChallenge(user: AttendanceTokenPayload, challengeId: string, purpose: "punch" | "enrol") {
-  const { rows } = await pool.query<{ staff_id: string; purpose: "in" | "out" | "enrol"; direction: "left" | "right" }>(
+  const { rows } = await pool.query<{ staff_id: string; purpose: "in" | "out" | "enrol"; direction: "left" | "right"; person_type: PersonType }>(
     `UPDATE face_challenges SET used_at = now()
       WHERE id = $1 AND username = $2 AND used_at IS NULL AND expires_at > now()
         AND (CASE WHEN $3 = 'enrol' THEN purpose = 'enrol' ELSE purpose IN ('in', 'out') END)
-      RETURNING staff_id, purpose, direction`,
+      RETURNING staff_id, purpose, direction, person_type`,
     [challengeId, user.username, purpose],
   );
   if (!rows[0]) throw ApiError.badRequest("This photo session has expired or was already used. Start again.");
-  return { staffId: Number(rows[0].staff_id), action: rows[0].purpose, direction: rows[0].direction };
+  return { staffId: Number(rows[0].staff_id), action: rows[0].purpose, direction: rows[0].direction, type: rows[0].person_type };
 }
 
 // ---------------------------------------------------------------------------------------------- liveness
@@ -205,9 +259,9 @@ export async function facePunch(user: AttendanceTokenPayload, challengeId: strin
   const turn = decodeImage(turnB64, "second");
   const ch = await claimChallenge(user, challengeId, "punch");
   const action = ch.action as "in" | "out";
-  const staff = await loadStaff(user, ch.staffId);
-  const enrol = await activeEnrolment(ch.staffId);
-  if (!enrol) throw ApiError.badRequest("This worker's face is not enrolled.");
+  const staff = await loadPerson(user, ch.type, ch.staffId);
+  const enrol = await activeEnrolment(ch.staffId, ch.type);
+  if (!enrol) throw ApiError.badRequest(`This ${PERSON_LABEL[ch.type]}'s face is not enrolled.`);
 
   let verdict: LivenessOutcome;
   if (crypto.createHash("sha256").update(front).digest("hex") === crypto.createHash("sha256").update(turn).digest("hex")) {
@@ -238,22 +292,22 @@ export async function facePunch(user: AttendanceTokenPayload, challengeId: strin
   let marked: { inTime?: string; outTime?: string; status?: string } | null = null;
   if (verdict.ok) {
     try {
-      marked = action === "in" ? await markStaffIn(user, ch.staffId) : await markStaffOut(user, ch.staffId);
+      marked = action === "in" ? await markIn(user, ch.type, ch.staffId) : await markOut(user, ch.type, ch.staffId);
     } catch (err) {
       verdict = { ...verdict, ok: false, reason: (err as Error).message };
     }
   }
   await pool.query(
     `INSERT INTO face_punches (staff_id, ward_id, attendance_date, action, outcome, similarity_front, similarity_turn, yaw_front, yaw_turn,
-                               challenge_direction, reject_reason, photo_path, marked_by_username, marked_by_role)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+                               challenge_direction, reject_reason, photo_path, marked_by_username, marked_by_role, person_type)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
     [
       ch.staffId, staff.ward_id, istDateString(), action, verdict.ok ? "verified" : "rejected",
       verdict.similarityFront, verdict.similarityTurn, verdict.yawFront, verdict.yawTurn,
-      ch.direction, verdict.reason, photoPath, user.username, user.role,
+      ch.direction, verdict.reason, photoPath, user.username, user.role, ch.type,
     ],
   );
-  console.log(`[face] ${action} staff ${ch.staffId} by ${user.username}: ${verdict.ok ? "verified" : "rejected"} sim=${verdict.similarityFront}/${verdict.similarityTurn} yaw=${verdict.yawFront}/${verdict.yawTurn} asked=${ch.direction}`);
+  console.log(`[face] ${action} ${ch.type} ${ch.staffId} by ${user.username}: ${verdict.ok ? "verified" : "rejected"} sim=${verdict.similarityFront}/${verdict.similarityTurn} yaw=${verdict.yawFront}/${verdict.yawTurn} asked=${ch.direction}`);
   if (!verdict.ok) {
     return { verified: false as const, reason: verdict.reason, similarity: verdict.similarityFront };
   }
@@ -270,19 +324,22 @@ export async function guardManualMark(
   staffId: number,
   action: "in" | "out",
   overrideReason: string | null | undefined,
+  type: PersonType = "staff",
 ): Promise<() => Promise<void>> {
   if (!env.FACE_ATTENDANCE_ENABLED) return async () => undefined;
-  const enrolled = await activeEnrolment(staffId);
+  const enrolled = await activeEnrolment(staffId, type);
   const reason = (overrideReason ?? "").trim();
   if (enrolled && reason.length < 5) {
-    throw ApiError.badRequest("This worker's face is enrolled - use face verification, or give a reason (at least 5 characters) for marking manually.");
+    throw ApiError.badRequest(
+      `This ${PERSON_LABEL[type]}'s face is enrolled - use face verification, or give a reason (at least 5 characters) for marking manually.`,
+    );
   }
   return async () => {
-    const staff = await fieldStaffRepository.findById(staffId);
+    const { rows } = await pool.query<{ ward_id: string | null }>(`SELECT ward_id FROM face_people WHERE person_type = $1 AND id = $2`, [type, staffId]);
     await pool.query(
-      `INSERT INTO face_punches (staff_id, ward_id, attendance_date, action, outcome, override_reason, marked_by_username, marked_by_role, review_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [staffId, staff?.ward_id ?? null, istDateString(), action, enrolled ? "manual_override" : "manual_not_enrolled", enrolled ? reason : null, user.username, user.role, enrolled ? "pending" : "none"],
+      `INSERT INTO face_punches (staff_id, ward_id, attendance_date, action, outcome, override_reason, marked_by_username, marked_by_role, review_status, person_type)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [staffId, rows[0]?.ward_id ?? null, istDateString(), action, enrolled ? "manual_override" : "manual_not_enrolled", enrolled ? reason : null, user.username, user.role, enrolled ? "pending" : "none", type],
     );
   };
 }
@@ -302,7 +359,7 @@ export async function enrolFace(
   consent: boolean,
   /** "Enrol anyway": the officer confirms the face is a different person from the look-alike (e.g. brothers), at any
    *  level of similarity; the reason is optional. The enrolment is flagged for review with the officer's name. */
-  differentFrom?: { staffId: number; reason: string },
+  differentFrom?: { staffId: number; reason: string; personType?: PersonType },
 ) {
   assertEnabled();
   if (!FACE_ENROL_ROLES.includes(user.role)) throw new ApiError(403, "Your login cannot enrol faces.");
@@ -310,33 +367,44 @@ export async function enrolFace(
   if (imagesB64.length === 0) throw ApiError.badRequest("No photo received. Take the photo again.");
   const frames = imagesB64.slice(0, MAX_ENROL_FRAMES).map((b, i) => decodeImage(b, imagesB64.length > 1 ? `photo ${i + 1}` : "photo"));
   const ch = await claimChallenge(user, challengeId, "enrol");
-  const staff = await loadStaff(user, ch.staffId);
+  const staff = await loadPerson(user, ch.type, ch.staffId, true);
 
   // Same person already enrolled as somebody else? (ghost / duplicate worker) - the closest match over all frames.
-  let duplicate: { staffId: number; similarity: number; reason: string } | null = null;
+  let duplicate: { staffId: number; personType: PersonType; similarity: number; reason: string } | null = null;
   let top: { subject: string; similarity: number } | null = null;
   for (const f of frames) {
     const t = await recognizeTop(f);
     if (t && (!top || t.similarity > top.similarity)) top = t;
   }
   if (top && top.similarity >= env.FACE_MATCH_THRESHOLD) {
-    const { rows } = await pool.query<{ id: string; staff_id: string; name: string; ward_name: string | null; staff_active: boolean; subject: string; photo_path: string | null }>(
-      `SELECT e.id, e.staff_id, s.name, w.ward_name, s.active AS staff_active, e.subject, e.photo_path FROM face_enrolments e JOIN field_staff s ON s.id = e.staff_id
+    const { rows } = await pool.query<{
+      id: string;
+      staff_id: string;
+      person_type: PersonType;
+      name: string;
+      ward_name: string | null;
+      staff_active: boolean;
+      subject: string;
+      photo_path: string | null;
+    }>(
+      `SELECT e.id, e.staff_id, e.person_type, s.name, w.ward_name, s.active AS staff_active, e.subject, e.photo_path
+         FROM face_enrolments e JOIN face_people s ON s.person_type = e.person_type AND s.id = e.staff_id
          LEFT JOIN attendance_wards w ON w.id = s.ward_id WHERE e.active AND e.subject = $1`,
       [top.subject],
     );
     const other = rows[0];
-    if (other && Number(other.staff_id) !== ch.staffId) {
+    if (other && !(Number(other.staff_id) === ch.staffId && other.person_type === ch.type)) {
       if (!other.staff_active) {
         // The look-alike has left service (removed from the roster) - e.g. the same person re-added as a new entry.
         // Their face record is no longer needed: retire it, and go on.
         await pool.query(`UPDATE face_enrolments SET active = FALSE, removed_at = now(), removed_by_username = $2 WHERE id = $1`, [other.id, user.username]);
         await deleteSubject(other.subject);
-        console.log(`[face] enrolment of staff ${other.staff_id} (left service) retired - same face enrolled for staff ${ch.staffId} by ${user.username}`);
+        console.log(`[face] enrolment of ${other.person_type} ${other.staff_id} (left service) retired - same face enrolled for ${ch.type} ${ch.staffId} by ${user.username}`);
       } else if (differentFrom) {
         // Holds for whichever look-alike is found now, even if it is not the one first shown.
         duplicate = {
           staffId: Number(other.staff_id),
+          personType: other.person_type,
           similarity: top.similarity,
           reason: differentFrom.reason.trim() || `Enrolled anyway by ${user.username} (no reason given)`,
         };
@@ -346,13 +414,17 @@ export async function enrolFace(
         throw new ApiError(
           409,
           `This face looks like ${other.name}${other.ward_name ? ` (${other.ward_name})` : ""}, who is already enrolled (match ${Math.round(top.similarity * 100)}%). One person cannot be enrolled as two workers.`,
-          { code: "possible_duplicate", other: { staffId: Number(other.staff_id), name: other.name, ward: other.ward_name }, similarity: top.similarity },
+          {
+            code: "possible_duplicate",
+            other: { staffId: Number(other.staff_id), personType: other.person_type, name: other.name, ward: other.ward_name },
+            similarity: top.similarity,
+          },
         );
       }
     }
   }
 
-  const subject = `staff-${ch.staffId}-${Date.now()}`;
+  const subject = `${ch.type}-${ch.staffId}-${Date.now()}`;
   const kept: { id: string; frame: Buffer; yaw: number }[] = [];
   let lastProblem: string | null = null;
   try {
@@ -398,7 +470,7 @@ export async function enrolFace(
   const best = kept.reduce((a, b) => (Math.abs(b.yaw) < Math.abs(a.yaw) ? b : a));
 
   const photoPath = await savePhoto("enrol", ch.staffId, best.frame);
-  const previous = await activeEnrolment(ch.staffId);
+  const previous = await activeEnrolment(ch.staffId, ch.type);
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -407,9 +479,12 @@ export async function enrolFace(
     }
     await client.query(
       `INSERT INTO face_enrolments (staff_id, subject, image_ids, photo_path, consent_recorded, enrolled_by_username, enrolled_by_role,
-                                    duplicate_of_staff_id, duplicate_similarity, duplicate_reason)
-       VALUES ($1, $2, $3, $4, TRUE, $5, $6, $7, $8, $9)`,
-      [ch.staffId, subject, added, photoPath, user.username, user.role, duplicate?.staffId ?? null, duplicate?.similarity ?? null, duplicate?.reason ?? null],
+                                    duplicate_of_staff_id, duplicate_similarity, duplicate_reason, person_type, duplicate_of_person_type)
+       VALUES ($1, $2, $3, $4, TRUE, $5, $6, $7, $8, $9, $10, $11)`,
+      [
+        ch.staffId, subject, added, photoPath, user.username, user.role, duplicate?.staffId ?? null, duplicate?.similarity ?? null,
+        duplicate?.reason ?? null, ch.type, duplicate?.personType ?? null,
+      ],
     );
     await client.query("COMMIT");
   } catch (err) {
@@ -420,8 +495,10 @@ export async function enrolFace(
     client.release();
   }
   if (previous) await deleteSubject(previous.subject);
-  if (duplicate) console.log(`[face] staff ${ch.staffId} enrolled by ${user.username} although it looks like staff ${duplicate.staffId} (${duplicate.similarity}): ${duplicate.reason}`);
-  console.log(`[face] staff ${ch.staffId} enrolled by ${user.username}: ${added.length} of ${frames.length} frames kept`);
+  if (duplicate) {
+    console.log(`[face] ${ch.type} ${ch.staffId} enrolled by ${user.username} although it looks like ${duplicate.personType} ${duplicate.staffId} (${duplicate.similarity}): ${duplicate.reason}`);
+  }
+  console.log(`[face] ${ch.type} ${ch.staffId} enrolled by ${user.username}: ${added.length} of ${frames.length} frames kept`);
   return { enrolled: true, staffId: ch.staffId, name: staff.name, reEnrolled: Boolean(previous), flagged: Boolean(duplicate), framesKept: added.length };
 }
 
@@ -434,32 +511,33 @@ function enrolFrameProblem(f: FaceResult): string | null {
   return null;
 }
 
-export async function removeEnrolment(user: AttendanceTokenPayload, staffId: number) {
+export async function removeEnrolment(user: AttendanceTokenPayload, staffId: number, type: PersonType = "staff") {
   if (!FACE_ENROL_ROLES.includes(user.role)) throw new ApiError(403, "Your login cannot remove face enrolments.");
-  const e = await activeEnrolment(staffId);
-  if (!e) throw ApiError.notFound("No face enrolled for this worker.");
+  const e = await activeEnrolment(staffId, type);
+  if (!e) throw ApiError.notFound(`No face enrolled for this ${PERSON_LABEL[type]}.`);
   await pool.query(`UPDATE face_enrolments SET active = FALSE, removed_at = now(), removed_by_username = $2 WHERE id = $1`, [e.id, user.username]);
   await deleteSubject(e.subject);
   if (e.photo_path) await fs.promises.rm(path.join(env.PHOTO_UPLOAD_DIR, e.photo_path), { force: true });
   return { removed: true };
 }
 
-export async function wardEnrolmentStatus(wardId: number) {
+export async function wardEnrolmentStatus(wardId: number, type: PersonType = "staff") {
   const { rows } = await pool.query(
-    `SELECT s.id::int AS "staffId", s.name, s.name_hi AS "nameHi", e.enrolled_at AS "enrolledAt", e.enrolled_by_username AS "enrolledBy",
+    `SELECT s.id::int AS "staffId", s.person_type AS "personType", s.name, s.name_hi AS "nameHi", e.enrolled_at AS "enrolledAt", e.enrolled_by_username AS "enrolledBy",
             CASE WHEN e.duplicate_of_staff_id IS NOT NULL THEN json_build_object(
-              'staffId', e.duplicate_of_staff_id::int, 'name', d.name, 'ward', dw.ward_name,
+              'staffId', e.duplicate_of_staff_id::int, 'personType', COALESCE(e.duplicate_of_person_type, 'staff'), 'name', d.name, 'ward', dw.ward_name,
               'similarity', e.duplicate_similarity::float, 'reason', e.duplicate_reason) END AS "lookAlike"
-       FROM field_staff s LEFT JOIN face_enrolments e ON e.staff_id = s.id AND e.active
-       LEFT JOIN field_staff d ON d.id = e.duplicate_of_staff_id LEFT JOIN attendance_wards dw ON dw.id = d.ward_id
-      WHERE s.ward_id = $1 AND s.active ORDER BY s.name`,
-    [wardId],
+       FROM face_people s LEFT JOIN face_enrolments e ON e.person_type = s.person_type AND e.staff_id = s.id AND e.active
+       LEFT JOIN face_people d ON d.person_type = COALESCE(e.duplicate_of_person_type, 'staff') AND d.id = e.duplicate_of_staff_id
+       LEFT JOIN attendance_wards dw ON dw.id = d.ward_id
+      WHERE s.person_type = $2 AND s.ward_id = $1 AND s.active ORDER BY s.name`,
+    [wardId, type],
   );
   return rows;
 }
 
-export async function enrolmentPhoto(staffId: number) {
-  const e = await activeEnrolment(staffId);
+export async function enrolmentPhoto(staffId: number, type: PersonType = "staff") {
+  const e = await activeEnrolment(staffId, type);
   return { photo: await readPhotoDataUrl(e?.photo_path ?? null) };
 }
 
@@ -480,11 +558,11 @@ export async function listForReview(filter: { kind: "pending" | "rejected" | "al
     where.push(`p.ward_id = $${args.length}`);
   }
   const { rows } = await pool.query(
-    `SELECT p.id::int AS id, p.staff_id::int AS "staffId", s.name, w.ward_name AS "wardName", p.attendance_date::text AS date, p.action,
+    `SELECT p.id::int AS id, p.staff_id::int AS "staffId", p.person_type AS "personType", s.name, w.ward_name AS "wardName", p.attendance_date::text AS date, p.action,
             p.outcome, p.similarity_front::float AS "similarity", p.reject_reason AS "rejectReason", p.override_reason AS "overrideReason",
             p.marked_by_username AS "markedBy", p.marked_by_role AS "markedByRole", p.review_status AS "reviewStatus",
             p.reviewed_by AS "reviewedBy", p.review_remarks AS "reviewRemarks", p.created_at AS "createdAt", (p.photo_path IS NOT NULL) AS "hasPhoto"
-       FROM face_punches p JOIN field_staff s ON s.id = p.staff_id LEFT JOIN attendance_wards w ON w.id = p.ward_id
+       FROM face_punches p JOIN face_people s ON s.person_type = p.person_type AND s.id = p.staff_id LEFT JOIN attendance_wards w ON w.id = p.ward_id
       WHERE ${where.join(" AND ")}
       ORDER BY p.created_at DESC LIMIT 300`,
     args,
@@ -493,9 +571,12 @@ export async function listForReview(filter: { kind: "pending" | "rejected" | "al
 }
 
 export async function punchPhoto(id: number) {
-  const { rows } = await pool.query<{ photo_path: string | null; staff_id: string }>(`SELECT photo_path, staff_id FROM face_punches WHERE id = $1`, [id]);
+  const { rows } = await pool.query<{ photo_path: string | null; staff_id: string; person_type: PersonType }>(
+    `SELECT photo_path, staff_id, person_type FROM face_punches WHERE id = $1`,
+    [id],
+  );
   if (!rows[0]) throw ApiError.notFound("Not found.");
-  const e = await activeEnrolment(Number(rows[0].staff_id));
+  const e = await activeEnrolment(Number(rows[0].staff_id), rows[0].person_type);
   return { photo: await readPhotoDataUrl(rows[0].photo_path), enrolledPhoto: await readPhotoDataUrl(e?.photo_path ?? null) };
 }
 
@@ -519,8 +600,9 @@ export async function faceSummary(date?: string) {
   const d = date || istDateString();
   const { rows } = await pool.query(
     `SELECT w.id::int AS "wardId", w.ward_name AS "wardName",
-            (SELECT count(*)::int FROM field_staff s WHERE s.ward_id = w.id AND s.active) AS "activeStaff",
-            (SELECT count(*)::int FROM face_enrolments e JOIN field_staff s ON s.id = e.staff_id WHERE e.active AND s.ward_id = w.id AND s.active) AS enrolled,
+            (SELECT count(*)::int FROM face_people s WHERE s.ward_id = w.id AND s.active) AS "activeStaff",
+            (SELECT count(*)::int FROM face_enrolments e JOIN face_people s ON s.person_type = e.person_type AND s.id = e.staff_id
+              WHERE e.active AND s.ward_id = w.id AND s.active) AS enrolled,
             count(*) FILTER (WHERE p.action = 'in' AND p.outcome = 'verified')::int AS "faceIn",
             count(*) FILTER (WHERE p.action = 'in' AND p.outcome = 'manual_override')::int AS "manualIn",
             count(*) FILTER (WHERE p.outcome = 'rejected')::int AS "failedAttempts"
