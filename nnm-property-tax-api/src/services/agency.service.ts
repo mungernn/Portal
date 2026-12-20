@@ -45,6 +45,8 @@ export interface DatasetReport {
   byCollector: CollectorRow[];
   /** Collection issues by type; for collection, the payment-mode-wise split (count and amount). */
   byType?: { type: string; count: number; amount: number }[];
+  /** Ward x Tax Collector x payment mode, one row each (Dec 2026 - the single collection table). */
+  breakdown?: BreakdownRow[];
 }
 
 interface DatasetConfig {
@@ -97,6 +99,15 @@ export function defaultRangeFor(period: ReportPeriod): { from: string; to: strin
   return { from: indianDate(days), to: indianDate(0) };
 }
 
+export interface BreakdownRow {
+  ward: string;
+  collectorUsername: string | null;
+  collectorName: string;
+  mode: string;
+  count: number;
+  amount: number;
+}
+
 async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string[], allCollectors: { username: string; name: string }[]): Promise<DatasetReport> {
   const params: unknown[] = [f.from, f.to];
   let filterSql = "";
@@ -144,6 +155,7 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
   const wards = new Map<string, WardRow>();
   const collectors = new Map<string, CollectorRow>();
   const types = new Map<string, { count: number; amount: number }>();
+  const breakdown = new Map<string, BreakdownRow>();
 
   const add = (t: Tally, r: { n: number; amt: number; n2: number }) => {
     t.count += r.n;
@@ -164,6 +176,21 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
       const key = r.coll_user ?? "";
       if (!collectors.has(key)) collectors.set(key, { username: r.coll_user, name: r.coll_user ? (r.coll_name ?? r.coll_user) : "Not attributed to a collector", count: 0, amount: 0, count2: 0 });
       add(collectors.get(key)!, r);
+    }
+    if (cfg.typeExpr && cfg.collUser) {
+      const mode = r.type ?? "Unknown";
+      const k = `${wardKey}\u0000${r.coll_user ?? ""}\u0000${mode}`;
+      const b = breakdown.get(k) ?? {
+        ward: wardKey,
+        collectorUsername: r.coll_user,
+        collectorName: r.coll_user ? (r.coll_name ?? r.coll_user) : "Not attributed to a collector",
+        mode,
+        count: 0,
+        amount: 0,
+      };
+      b.count += r.n;
+      b.amount += r.amt;
+      breakdown.set(k, b);
     }
     if (cfg.typeExpr && r.type) {
       const t = types.get(r.type) ?? { count: 0, amount: 0 };
@@ -186,6 +213,13 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
     byWard: [...wards.values()].sort((a, b) => compareWards(a.ward, b.ward)),
     byCollector: [...collectors.values()].sort((a, b) => a.name.localeCompare(b.name)),
     ...(cfg.typeExpr ? { byType: [...types.entries()].map(([type, t]) => ({ type, count: t.count, amount: t.amount })).sort((a, b) => b.amount - a.amount || b.count - a.count) } : {}),
+    ...(cfg.typeExpr && cfg.collUser
+      ? {
+          breakdown: [...breakdown.values()].sort(
+            (a, b) => compareWards(a.ward, b.ward) || a.collectorName.localeCompare(b.collectorName) || a.mode.localeCompare(b.mode),
+          ),
+        }
+      : {}),
   };
 }
 
@@ -309,7 +343,19 @@ export async function buildAgencyReport(f: ReportFilters): Promise<AgencyReport>
       collName: "COALESCE(a.display_name, t.tax_collector_name, t.collected_by, t.tax_collector_code)",
       amount: "t.amount_received",
       // Payment-mode-wise split of the collection.
-      typeExpr: "COALESCE(NULLIF(btrim(t.payment_mode), ''), 'Unknown')",
+      // Spellings of the same mode from the old data are counted together (CHEQUE / Cheque, DD / Demand Draft ...).
+      typeExpr: `CASE lower(btrim(COALESCE(t.payment_mode, '')))
+                   WHEN '' THEN 'Unknown'
+                   WHEN 'cash' THEN 'Cash'
+                   WHEN 'cheque' THEN 'Cheque'
+                   WHEN 'dd' THEN 'Demand Draft'
+                   WHEN 'demand draft' THEN 'Demand Draft'
+                   WHEN 'upi' THEN 'UPI'
+                   WHEN 'online / upi' THEN 'UPI'
+                   WHEN 'card' THEN 'Card'
+                   WHEN 'online banking' THEN 'Online Banking'
+                   WHEN 'online' THEN 'Online'
+                   ELSE btrim(t.payment_mode) END`,
       fillWards: true,
       fillCollectors: true,
     },

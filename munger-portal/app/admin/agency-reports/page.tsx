@@ -181,6 +181,120 @@ function FlagBlock({ title, data, count2Label, period }: { title: string; data: 
   );
 }
 
+type Breakdown = NonNullable<AgencyReport["collection"]["breakdown"]>;
+
+/**
+ * Collection in one table: ward, Tax Collector, payment mode, receipts and amount - with a filter on each of the three
+ * (Dec 2026, in place of the separate ward / collector / mode tables).
+ */
+function CollectionTable({ rows }: { rows: Breakdown }) {
+  const [fWard, setFWard] = useState("");
+  const [fColl, setFColl] = useState("");
+  const [fMode, setFMode] = useState("");
+  const uniq = (xs: string[]) => [...new Set(xs)];
+  const wards = uniq(rows.map((r) => r.ward)).sort((a, b) => (Number(a) || 1e9) - (Number(b) || 1e9) || a.localeCompare(b));
+  const colls = uniq(rows.map((r) => r.collectorName)).sort((a, b) => a.localeCompare(b));
+  const modes = uniq(rows.map((r) => r.mode)).sort((a, b) => a.localeCompare(b));
+  const shown = rows.filter((r) => (!fWard || r.ward === fWard) && (!fColl || r.collectorName === fColl) && (!fMode || r.mode === fMode));
+  const total = shown.reduce((t, r) => ({ count: t.count + r.count, amount: t.amount + r.amount }), { count: 0, amount: 0 });
+  const max = Math.max(0, ...shown.map((r) => r.amount));
+  const sel = "mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 px-4 py-3">
+        <h3 className="mr-auto text-sm font-semibold text-slate-800">Collection - ward, Tax Collector and payment mode</h3>
+        <label className="text-xs font-medium text-slate-500">
+          Ward
+          <select value={fWard} onChange={(e) => setFWard(e.target.value)} className={sel}>
+            <option value="">All</option>
+            {wards.map((w) => (
+              <option key={w} value={w}>
+                {w === "(no ward)" ? w : `Ward ${w}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-500">
+          Tax Collector
+          <select value={fColl} onChange={(e) => setFColl(e.target.value)} className={sel}>
+            <option value="">All</option>
+            {colls.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs font-medium text-slate-500">
+          Payment mode
+          <select value={fMode} onChange={(e) => setFMode(e.target.value)} className={sel}>
+            <option value="">All</option>
+            {modes.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+        {(fWard || fColl || fMode) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFWard("");
+              setFColl("");
+              setFMode("");
+            }}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600"
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+            <tr>
+              <th className="px-3 py-2 text-left">Ward</th>
+              <th className="px-3 py-2 text-left">Tax Collector</th>
+              <th className="px-3 py-2 text-left">Payment mode</th>
+              <th className="px-3 py-2 text-right">Receipts</th>
+              <th className="px-3 py-2 text-right">Amount</th>
+              <th className="w-40 px-3 py-2"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((r) => (
+              <tr key={`${r.ward}|${r.collectorUsername ?? r.collectorName}|${r.mode}`} className="border-t border-slate-100">
+                <td className="px-3 py-2">{r.ward === "(no ward)" ? r.ward : `Ward ${r.ward}`}</td>
+                <td className="px-3 py-2 font-medium">{r.collectorName}</td>
+                <td className="px-3 py-2">{r.mode}</td>
+                <td className="px-3 py-2 text-right">{r.count.toLocaleString("en-IN")}</td>
+                <td className="px-3 py-2 text-right">{money(r.amount)}</td>
+                <td className="w-40 px-3 py-2">
+                  <Bar value={r.amount} max={max} />
+                </td>
+              </tr>
+            ))}
+            {shown.length === 0 && <Empty cols={6} />}
+          </tbody>
+          {shown.length > 0 && (
+            <tfoot>
+              <tr className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
+                <td className="px-3 py-2" colSpan={3}>
+                  Total ({shown.length} row{shown.length === 1 ? "" : "s"})
+                </td>
+                <td className="px-3 py-2 text-right">{total.count.toLocaleString("en-IN")}</td>
+                <td className="px-3 py-2 text-right">{money(total.amount)}</td>
+                <td />
+              </tr>
+            </tfoot>
+          )}
+        </table>
+      </div>
+    </div>
+  );
+}
+
 export default function AgencyReportsPage() {
   const admin = useAdminGuard();
   const [options, setOptions] = useState<ReportFilterOptions | null>(null);
@@ -354,37 +468,7 @@ export default function AgencyReportsPage() {
                   <Kpi label="Collectors with collection" value={String(report.collection.byCollector.filter((c) => c.count > 0 && c.username).length)} />
                 </div>
                 <SeriesTable title="Collection by period" period={report.filters.period} series={report.collection.series} withAmount labels={["Receipts"]} />
-                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  <WardTable title="By ward (highest first)" rows={report.collection.byWard} withAmount labels={["Receipts"]} sort="amount" />
-                  <CollectorTable title="By Tax Collector (highest first)" rows={report.collection.byCollector} withAmount label="Receipts" />
-                </div>
-                <Table title="By payment mode" head={["Payment mode", "Receipts", "Amount", ""]}>
-                  {(report.collection.byType ?? []).map((m) => (
-                    <tr key={m.type} className="border-t border-slate-100">
-                      <td className="px-3 py-2 font-medium">{m.type}</td>
-                      <td className="px-3 py-2 text-right">{m.count.toLocaleString("en-IN")}</td>
-                      <td className="px-3 py-2 text-right">{money(m.amount)}</td>
-                      <td className="w-40 px-3 py-2">
-                        <Bar value={m.amount} max={Math.max(0, ...(report.collection.byType ?? []).map((x) => x.amount))} />
-                      </td>
-                    </tr>
-                  ))}
-                  {(report.collection.byType ?? []).length === 0 && <Empty cols={4} />}
-                </Table>
-                <Table title="By who received the payment (each operator / agency operator)" head={["Received by", "Name", "Receipts", "Amount"]}>
-                  {(report.receivedBy ?? []).map((r) => (
-                    <tr key={`${r.role}-${r.username ?? r.name}`} className="border-t border-slate-100">
-                      <td className="px-3 py-2 text-slate-500">{r.roleLabel}</td>
-                      <td className="px-3 py-2 font-medium">
-                        {r.name}
-                        {r.username && <span className="text-xs font-normal text-slate-400"> ({r.username})</span>}
-                      </td>
-                      <td className="px-3 py-2 text-right">{r.count.toLocaleString("en-IN")}</td>
-                      <td className="px-3 py-2 text-right">{money(r.amount)}</td>
-                    </tr>
-                  ))}
-                  {(report.receivedBy ?? []).length === 0 && <Empty cols={4} />}
-                </Table>
+                <CollectionTable rows={report.collection.breakdown ?? []} />
                 {admin.role === "tax_collector" && (
                   <p className="text-xs text-slate-500">You see only the collection made by you, in the wards assigned to you now or earlier.</p>
                 )}

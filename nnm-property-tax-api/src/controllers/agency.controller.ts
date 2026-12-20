@@ -101,6 +101,17 @@ export const exportAgencyReportHandler = asyncHandler(async (req: Request, res: 
     "Collection - received by",
     report.receivedBy.map((r) => ({ "Received by": r.roleLabel, Name: r.name, Login: r.username ?? "", Receipts: r.count, "Amount (Rs)": r.amount })),
   );
+  addSheetFromRows(
+    workbook,
+    "Collection - ward, collector, mode",
+    (report.collection.breakdown ?? []).map((b) => ({
+      Ward: b.ward,
+      "Tax Collector": b.collectorName,
+      "Payment mode": b.mode,
+      Receipts: b.count,
+      "Amount (Rs)": Math.round(b.amount * 100) / 100,
+    })),
+  );
   addSheetFromRows(workbook, "Collection - by payment mode", (report.collection.byType ?? []).map((m) => ({ "Payment mode": m.type, Receipts: m.count, "Amount (Rs)": Math.round(m.amount * 100) / 100 })));
   addSheetFromRows(workbook, "Highest wards", report.ranking.highestWards.map((w) => ({ Ward: w.ward, "Amount (Rs)": w.amount, Receipts: w.count })));
   addSheetFromRows(workbook, "Lowest wards", report.ranking.lowestWards.map((w) => ({ Ward: w.ward, "Amount (Rs)": w.amount, Receipts: w.count })));

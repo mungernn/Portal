@@ -38,6 +38,8 @@ export interface DatasetReport {
   byWard: WardRow[];
   byCollector: CollectorRow[];
   byType?: { type: string; count: number; amount: number }[];
+  /** Collection only: one row per ward x Tax Collector x payment mode. */
+  breakdown?: { ward: string; collectorUsername: string | null; collectorName: string; mode: string; count: number; amount: number }[];
 }
 export interface ReceivedByRow {
   role: "operator" | "agency_operator" | "tax_collector" | "online" | "other";
