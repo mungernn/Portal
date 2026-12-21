@@ -294,6 +294,7 @@ import {
   getAgencyReportHandler,
   exportAgencyReportHandler,
   exportAgencyDetailsHandler,
+  getAgencyDetailsHandler,
   listAgencyWardsHandler,
   listAgencyWardHoldingsHandler,
   prepareAgencyNoticesHandler,
@@ -825,6 +826,7 @@ adminRouter.get("/notice-reports/export.xlsx", requireNoticeReportRole, exportNo
 adminRouter.get("/agency/reports", requireAgencyReportRole, getAgencyReportHandler);
 adminRouter.get("/agency/reports/export", requireAgencyReportRole, exportAgencyReportHandler);
 adminRouter.get("/agency/reports/export-details", requireAgencyReportRole, exportAgencyDetailsHandler);
+adminRouter.get("/agency/reports/details", requireAgencyReportRole, getAgencyDetailsHandler);
 adminRouter.get("/agency/wards", requireAdminRole("agency_team_leader"), listAgencyWardsHandler);
 adminRouter.get("/agency/wards/:ward/holdings", requireAdminRole("agency_team_leader"), listAgencyWardHoldingsHandler);
 adminRouter.post("/agency/notices", requireAdminRole("agency_team_leader"), prepareAgencyNoticesHandler);

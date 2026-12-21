@@ -10,6 +10,7 @@ import { addSheetFromRows } from "../services/export.service";
 import {
   buildAgencyDetails,
   DETAIL_ROW_LIMIT,
+  DETAIL_VIEW_LIMIT,
   buildAgencyReport,
   buildDuesReport,
   listDuesReportWards,
@@ -75,6 +76,12 @@ function datasetRows(name: string, d: DatasetReport, labels: { count: string; am
     ...(d.byCollector.length ? { [`${name} - by collector`]: d.byCollector.map((c) => point("Tax Collector", c.name, c)) } : {}),
   } as Record<string, Record<string, unknown>[]>;
 }
+
+/** GET /api/v1/admin/agency/reports/details - the item-wise rows for the page (first DETAIL_VIEW_LIMIT of each list; the Excel has all). */
+export const getAgencyDetailsHandler = asyncHandler(async (req: Request, res: Response) => {
+  const d = await buildAgencyDetails(await parseFilters(req.query, req.admin), DETAIL_VIEW_LIMIT);
+  res.status(200).json({ ...d, limit: DETAIL_VIEW_LIMIT });
+});
 
 /** GET /api/v1/admin/agency/reports/export-details - every receipt, notice, copy, flag, new house and issue in the range, one row each, as Excel. */
 export const exportAgencyDetailsHandler = asyncHandler(async (req: Request, res: Response) => {

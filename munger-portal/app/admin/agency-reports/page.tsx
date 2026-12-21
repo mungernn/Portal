@@ -7,9 +7,12 @@ import { useAdminGuard } from "@/lib/use-admin-guard";
 import {
   downloadAgencyDetails,
   downloadAgencyReport,
+  fetchAgencyDetails,
   fetchAgencyReport,
   fetchReportFilterOptions,
+  type AgencyDetails,
   type AgencyReport,
+  type DetailRow,
   type CollectorRow,
   type DatasetReport,
   type ReportFilterOptions,
@@ -296,6 +299,120 @@ function CollectionTable({ rows }: { rows: Breakdown }) {
   );
 }
 
+const PAGE_SIZE = 50;
+
+/** An item-wise list (one row per receipt / notice / copy ...) with a filter on each of the given columns, a search box and pages. */
+function DetailTable({ title, rows, filterCols, amountCol, cut, limit }: { title: string; rows: DetailRow[]; filterCols: string[]; amountCol?: string; cut: boolean; limit: number }) {
+  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [q, setQ] = useState("");
+  const [page, setPage] = useState(0);
+  const cols = rows.length ? Object.keys(rows[0]!) : [];
+  const text = (v: string | number | null | undefined) => (v === null || v === undefined ? "" : String(v));
+  const needle = q.trim().toLowerCase();
+  const shown = rows.filter(
+    (r) => filterCols.every((c) => !filters[c] || text(r[c]) === filters[c]) && (!needle || cols.some((c) => text(r[c]).toLowerCase().includes(needle))),
+  );
+  const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
+  const pg = Math.min(page, pages - 1);
+  const amount = amountCol ? shown.reduce((t, r) => t + (Number(r[amountCol]) || 0), 0) : 0;
+  const options = (c: string) =>
+    [...new Set(rows.map((r) => text(r[c])))].sort((a, b) => (Number(a) || 1e9) - (Number(b) || 1e9) || a.localeCompare(b));
+  const sel = "mt-1 block max-w-[14rem] rounded-md border border-slate-300 px-2 py-1.5 text-sm";
+  const set = (c: string, v: string) => {
+    setFilters((f) => ({ ...f, [c]: v }));
+    setPage(0);
+  };
+  const cell = (c: string, v: string | number | null) => (typeof v === "number" && c.endsWith("(Rs)") ? money(v) : text(v));
+  return (
+    <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 px-4 py-3">
+        <h3 className="mr-auto text-sm font-semibold text-slate-800">{title}</h3>
+        {filterCols.map((c) => (
+          <label key={c} className="text-xs font-medium text-slate-500">
+            {c}
+            <select value={filters[c] ?? ""} onChange={(e) => set(c, e.target.value)} className={sel}>
+              <option value="">All</option>
+              {options(c).map((o) => (
+                <option key={o} value={o}>
+                  {o || "(blank)"}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+        <label className="text-xs font-medium text-slate-500">
+          Search
+          <input
+            value={q}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setPage(0);
+            }}
+            placeholder="Receipt, holding, owner…"
+            className="mt-1 block w-44 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+          />
+        </label>
+        {(Object.values(filters).some(Boolean) || q) && (
+          <button
+            type="button"
+            onClick={() => {
+              setFilters({});
+              setQ("");
+              setPage(0);
+            }}
+            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600"
+          >
+            Clear filters
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="bg-slate-50 text-xs uppercase text-slate-500">
+            <tr>
+              {cols.map((c) => (
+                <th key={c} className={`whitespace-nowrap px-3 py-2 ${c.endsWith("(Rs)") ? "text-right" : "text-left"}`}>
+                  {c}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.slice(pg * PAGE_SIZE, (pg + 1) * PAGE_SIZE).map((r, i) => (
+              <tr key={i} className="border-t border-slate-100">
+                {cols.map((c) => (
+                  <td key={c} className={`whitespace-nowrap px-3 py-1.5 ${c.endsWith("(Rs)") ? "text-right" : ""}`}>
+                    {cell(c, r[c] ?? null)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {shown.length === 0 && <Empty cols={Math.max(cols.length, 1)} />}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 bg-slate-50 px-4 py-2 text-sm">
+        <span className="font-semibold">
+          {shown.length.toLocaleString("en-IN")} row{shown.length === 1 ? "" : "s"}
+          {amountCol ? ` · ${money(amount)}` : ""}
+        </span>
+        {cut && <span className="text-xs text-amber-700">Only the first {limit.toLocaleString("en-IN")} are shown here - use &quot;Excel: each transaction&quot; for all.</span>}
+        {pages > 1 && (
+          <span className="ml-auto flex items-center gap-2">
+            <button type="button" disabled={pg === 0} onClick={() => setPage(pg - 1)} className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40">
+              Previous
+            </button>
+            Page {pg + 1} of {pages}
+            <button type="button" disabled={pg >= pages - 1} onClick={() => setPage(pg + 1)} className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40">
+              Next
+            </button>
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function AgencyReportsPage() {
   const admin = useAdminGuard();
   const [options, setOptions] = useState<ReportFilterOptions | null>(null);
@@ -306,6 +423,7 @@ export default function AgencyReportsPage() {
   const [collector, setCollector] = useState("");
   const [tab, setTab] = useState<Tab>("collection");
   const [report, setReport] = useState<AgencyReport | null>(null);
+  const [details, setDetails] = useState<AgencyDetails | null>(null);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState<"summary" | "details" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -315,8 +433,10 @@ export default function AgencyReportsPage() {
     setError(null);
     try {
       const p = next?.period ?? period;
-      const r = await fetchAgencyReport({ period: p, from: (next?.from ?? from) || undefined, to: (next?.to ?? to) || undefined, ward: ward || undefined, collector: collector || undefined });
+      const q = { period: p, from: (next?.from ?? from) || undefined, to: (next?.to ?? to) || undefined, ward: ward || undefined, collector: collector || undefined };
+      const [r, d] = await Promise.all([fetchAgencyReport(q), fetchAgencyDetails(q)]);
       setReport(r);
+      setDetails(d);
       setFrom(r.filters.from);
       setTo(r.filters.to);
     } catch (err) {
@@ -482,6 +602,17 @@ export default function AgencyReportsPage() {
                   <Kpi label="Collectors with collection" value={String(report.collection.byCollector.filter((c) => c.count > 0 && c.username).length)} />
                 </div>
                 <SeriesTable title="Collection by period" period={report.filters.period} series={report.collection.series} withAmount labels={["Receipts"]} />
+                {details && (
+                  <DetailTable
+                    key={`c-${details.collection.length}-${report.filters.from}-${report.filters.to}`}
+                    title="Collection - each receipt"
+                    rows={details.collection}
+                    filterCols={["Ward", "Tax Collector", "Payment mode", "Paid against demand notice"]}
+                    amountCol="Amount (Rs)"
+                    cut={details.truncated.includes("collection")}
+                    limit={details.limit}
+                  />
+                )}
                 <CollectionTable rows={report.collection.breakdown ?? []} />
                 {admin.role === "tax_collector" && (
                   <p className="text-xs text-slate-500">You see only the collection made by you, in the wards assigned to you now or earlier.</p>
@@ -507,6 +638,27 @@ export default function AgencyReportsPage() {
                   <WardTable title="Notices by ward" rows={report.noticesGenerated.byWard} withAmount={false} labels={["Generated", "Delivered"]} sort="count" />
                   <CollectorTable title="Signed copies uploaded by Tax Collector" rows={report.receivingCopies.byCollector} withAmount={false} label="Copies" />
                 </div>
+                {details && (
+                  <>
+                    <DetailTable
+                      key={`n-${details.noticesGenerated.length}-${report.filters.from}-${report.filters.to}`}
+                      title="Demand notices - each notice"
+                      rows={details.noticesGenerated}
+                      filterCols={["Ward", "Delivered (copy uploaded)", "Paid"]}
+                      amountCol="Amount demanded (Rs)"
+                      cut={details.truncated.includes("noticesGenerated")}
+                      limit={details.limit}
+                    />
+                    <DetailTable
+                      key={`r-${details.receivingCopies.length}-${report.filters.from}-${report.filters.to}`}
+                      title="Notice distribution - each signed copy uploaded"
+                      rows={details.receivingCopies}
+                      filterCols={["Ward", "Uploaded by"]}
+                      cut={details.truncated.includes("receivingCopies")}
+                      limit={details.limit}
+                    />
+                  </>
+                )}
                 <p className="text-xs text-slate-400">A notice counts as delivered once a Tax Collector has uploaded at least one signed receiving copy for it. The collector filter applies to the signed copies only.</p>
               </div>
             )}
@@ -516,6 +668,34 @@ export default function AgencyReportsPage() {
                 <FlagBlock title="Holdings flagged for resurvey" data={report.resurveyFlags} count2Label="still open" period={report.filters.period} />
                 <FlagBlock title="New houses flagged for survey" data={report.newHouses} period={report.filters.period} />
                 <FlagBlock title="Collection issues raised" data={report.collectionIssues} period={report.filters.period} />
+                {details && (
+                  <>
+                    <DetailTable
+                      key={`f-${details.resurveyFlags.length}-${report.filters.from}-${report.filters.to}`}
+                      title="Resurvey flags - each holding"
+                      rows={details.resurveyFlags}
+                      filterCols={["Ward", "Flagged by", "Status"]}
+                      cut={details.truncated.includes("resurveyFlags")}
+                      limit={details.limit}
+                    />
+                    <DetailTable
+                      key={`h-${details.newHouses.length}-${report.filters.from}-${report.filters.to}`}
+                      title="New houses - each house"
+                      rows={details.newHouses}
+                      filterCols={["Ward", "Recorded by", "Status"]}
+                      cut={details.truncated.includes("newHouses")}
+                      limit={details.limit}
+                    />
+                    <DetailTable
+                      key={`i-${details.collectionIssues.length}-${report.filters.from}-${report.filters.to}`}
+                      title="Collection issues - each issue"
+                      rows={details.collectionIssues}
+                      filterCols={["Ward", "Issue", "Reported by", "Status"]}
+                      cut={details.truncated.includes("collectionIssues")}
+                      limit={details.limit}
+                    />
+                  </>
+                )}
               </div>
             )}
 

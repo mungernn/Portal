@@ -97,6 +97,26 @@ export async function fetchAgencyReport(q: ReportQuery): Promise<AgencyReport> {
   return res.json();
 }
 
+/** One row per item; keys are the column headings (same as the Excel). */
+export type DetailRow = Record<string, string | number | null>;
+export interface AgencyDetails {
+  collection: DetailRow[];
+  noticesGenerated: DetailRow[];
+  receivingCopies: DetailRow[];
+  resurveyFlags: DetailRow[];
+  newHouses: DetailRow[];
+  collectionIssues: DetailRow[];
+  /** Lists cut off at `limit` rows (the Excel has them all). */
+  truncated: string[];
+  limit: number;
+}
+
+export async function fetchAgencyDetails(q: ReportQuery): Promise<AgencyDetails> {
+  const res = await fetch(`${API_BASE_URL}/admin/agency/reports/details?${queryString(q)}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(await failure(res, "Could not load the item-wise lists"));
+  return res.json();
+}
+
 /** Item-wise Excel: one row per receipt, demand notice, receiving copy, resurvey flag, new house and collection issue. */
 export async function downloadAgencyDetails(q: ReportQuery): Promise<void> {
   const res = await fetch(`${API_BASE_URL}/admin/agency/reports/export-details?${queryString(q)}`, { headers: authHeaders() });

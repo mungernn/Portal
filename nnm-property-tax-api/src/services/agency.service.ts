@@ -695,6 +695,8 @@ export async function listDuesReportWards(): Promise<{ ward: string; pending: nu
 
 /** Most rows a detail sheet carries; a longer range should be downloaded in parts. */
 export const DETAIL_ROW_LIMIT = 100000;
+/** Most rows a detail table on the page carries; the Excel has the rest. */
+export const DETAIL_VIEW_LIMIT = 5000;
 
 const istDate = (ts: string) => `to_char(${ts} AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY')`;
 const istTime = (ts: string) => `to_char(${ts} AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM')`;
@@ -832,7 +834,7 @@ function detailSelects(cfgs: Record<string, DatasetConfig>): Record<string, { jo
 }
 
 /** Every receipt, notice, receiving copy, resurvey flag, new house and collection issue in the range, with the same ward / Tax Collector filters as the report. */
-export async function buildAgencyDetails(f: ReportFilters): Promise<AgencyDetails> {
+export async function buildAgencyDetails(f: ReportFilters, limit: number = DETAIL_ROW_LIMIT): Promise<AgencyDetails> {
   const cfgs = datasetConfigs();
   const selects = detailSelects(cfgs);
   const truncated: string[] = [];
@@ -848,12 +850,12 @@ export async function buildAgencyDetails(f: ReportFilters): Promise<AgencyDetail
            FROM ${cfg.from} ${sel.joins ?? ""}
           WHERE ${cfg.where} ${built.filterSql}
           ORDER BY ${sel.order}
-          LIMIT ${DETAIL_ROW_LIMIT + 1}`,
+          LIMIT ${Math.floor(limit) + 1}`,
         built.params,
       );
-      if (rows.length > DETAIL_ROW_LIMIT) {
+      if (rows.length > limit) {
         truncated.push(k);
-        rows.length = DETAIL_ROW_LIMIT;
+        rows.length = limit;
       }
       return rows;
     }),
