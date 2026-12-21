@@ -8,6 +8,8 @@ import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
 import { addSheetFromRows } from "../services/export.service";
 import {
+  buildAgencyDetails,
+  DETAIL_ROW_LIMIT,
   buildAgencyReport,
   buildDuesReport,
   listDuesReportWards,
@@ -73,6 +75,41 @@ function datasetRows(name: string, d: DatasetReport, labels: { count: string; am
     ...(d.byCollector.length ? { [`${name} - by collector`]: d.byCollector.map((c) => point("Tax Collector", c.name, c)) } : {}),
   } as Record<string, Record<string, unknown>[]>;
 }
+
+/** GET /api/v1/admin/agency/reports/export-details - every receipt, notice, copy, flag, new house and issue in the range, one row each, as Excel. */
+export const exportAgencyDetailsHandler = asyncHandler(async (req: Request, res: Response) => {
+  const filters = await parseFilters(req.query, req.admin);
+  const d = await buildAgencyDetails(filters);
+  const workbook = new ExcelJS.Workbook();
+  const sheets: [string, string, Record<string, unknown>[]][] = [
+    ["collection", "Collection (receipts)", d.collection],
+    ["noticesGenerated", "Demand notices", d.noticesGenerated],
+    ["receivingCopies", "Notice distribution", d.receivingCopies],
+    ["resurveyFlags", "Resurvey flags", d.resurveyFlags],
+    ["newHouses", "New houses", d.newHouses],
+    ["collectionIssues", "Collection issues", d.collectionIssues],
+  ];
+  addSheetFromRows(workbook, "Filters", [
+    { Setting: "From", Value: filters.from },
+    { Setting: "To", Value: filters.to },
+    { Setting: "Ward", Value: filters.ward ?? "All" },
+    { Setting: "Tax Collector", Value: filters.selfCollector ?? filters.collector ?? "All" },
+    ...sheets.map(([, label, rows]) => ({ Setting: `${label} - rows`, Value: rows.length })),
+    ...(d.collection.length ? [{ Setting: "Collection - total (Rs)", Value: Math.round(d.collection.reduce((a, r) => a + Number(r["Amount (Rs)"] ?? 0), 0) * 100) / 100 }] : []),
+    ...d.truncated.map((k) => ({ Setting: "Note", Value: `${sheets.find((x) => x[0] === k)?.[1]}: only the first ${DETAIL_ROW_LIMIT} rows - download a shorter date range for the rest.` })),
+    { Setting: "Times", Value: "Indian time. Cancelled receipts and cancelled notices are not included." },
+  ]);
+  for (const [, label, rows] of sheets) {
+    addSheetFromRows(workbook, label, rows);
+    const ws = workbook.getWorksheet(label);
+    if (ws && rows.length) ws.views = [{ state: "frozen", ySplit: 1 }];
+    if (ws && rows.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: Object.keys(rows[0]!).length } };
+  }
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename="detailed-report-${filters.from}-to-${filters.to}.xlsx"`);
+  await workbook.xlsx.write(res);
+  res.end();
+});
 
 /** GET /api/v1/admin/agency/reports/export - the same report as an Excel workbook. */
 export const exportAgencyReportHandler = asyncHandler(async (req: Request, res: Response) => {

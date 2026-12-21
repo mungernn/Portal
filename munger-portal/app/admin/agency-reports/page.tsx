@@ -5,6 +5,7 @@ import { AlertCircle, Download, Loader2 } from "lucide-react";
 import { AdminHeader } from "@/components/admin-header";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import {
+  downloadAgencyDetails,
   downloadAgencyReport,
   fetchAgencyReport,
   fetchReportFilterOptions,
@@ -306,7 +307,7 @@ export default function AgencyReportsPage() {
   const [tab, setTab] = useState<Tab>("collection");
   const [report, setReport] = useState<AgencyReport | null>(null);
   const [loading, setLoading] = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const [downloading, setDownloading] = useState<"summary" | "details" | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function load(next?: { period?: ReportPeriod; from?: string; to?: string }) {
@@ -354,14 +355,14 @@ export default function AgencyReportsPage() {
     load({ period: p, from: "", to: "" });
   }
 
-  async function handleDownload() {
-    setDownloading(true);
+  async function handleDownload(kind: "summary" | "details" = "summary") {
+    setDownloading(kind);
     try {
-      await downloadAgencyReport({ period, from: from || undefined, to: to || undefined, ward: ward || undefined, collector: collector || undefined });
+      await (kind === "details" ? downloadAgencyDetails : downloadAgencyReport)({ period, from: from || undefined, to: to || undefined, ward: ward || undefined, collector: collector || undefined });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not download the report.");
     } finally {
-      setDownloading(false);
+      setDownloading(null);
     }
   }
 
@@ -429,9 +430,22 @@ export default function AgencyReportsPage() {
             <button onClick={() => load()} disabled={loading} className="rounded-md bg-nnm-blue px-5 py-2 text-sm font-semibold text-white hover:bg-nnm-blue-dark disabled:opacity-60">
               {loading ? "Loading…" : "Show"}
             </button>
-            <button onClick={handleDownload} disabled={downloading || loading} className="inline-flex items-center gap-1.5 rounded-md border border-nnm-blue px-4 py-2 text-sm font-semibold text-nnm-blue hover:bg-blue-50 disabled:opacity-60">
+            <button
+              onClick={() => handleDownload("summary")}
+              disabled={!!downloading || loading}
+              className="inline-flex items-center gap-1.5 rounded-md border border-nnm-blue px-4 py-2 text-sm font-semibold text-nnm-blue hover:bg-blue-50 disabled:opacity-60"
+            >
               <Download className="h-4 w-4" />
-              {downloading ? "Preparing…" : "Download Excel"}
+              {downloading === "summary" ? "Preparing…" : "Excel: summary"}
+            </button>
+            <button
+              onClick={() => handleDownload("details")}
+              disabled={!!downloading || loading}
+              title="One row per receipt, demand notice, notice copy, resurvey flag, new house and collection issue"
+              className="inline-flex items-center gap-1.5 rounded-md border border-nnm-blue px-4 py-2 text-sm font-semibold text-nnm-blue hover:bg-blue-50 disabled:opacity-60"
+            >
+              <Download className="h-4 w-4" />
+              {downloading === "details" ? "Preparing…" : "Excel: each transaction"}
             </button>
           </div>
           <p className="text-xs text-slate-400">Days run midnight to midnight Indian time; weeks start on Monday; the annual view is the April-March financial year.</p>

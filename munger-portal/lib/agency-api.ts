@@ -97,6 +97,19 @@ export async function fetchAgencyReport(q: ReportQuery): Promise<AgencyReport> {
   return res.json();
 }
 
+/** Item-wise Excel: one row per receipt, demand notice, receiving copy, resurvey flag, new house and collection issue. */
+export async function downloadAgencyDetails(q: ReportQuery): Promise<void> {
+  const res = await fetch(`${API_BASE_URL}/admin/agency/reports/export-details?${queryString(q)}`, { headers: authHeaders() });
+  if (!res.ok) throw new Error(await failure(res, "Could not download the detailed report"));
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `detailed-report-${q.period}.xlsx`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export async function downloadAgencyReport(q: ReportQuery): Promise<void> {
   const res = await fetch(`${API_BASE_URL}/admin/agency/reports/export?${queryString(q)}`, { headers: authHeaders() });
   if (!res.ok) throw new Error(await failure(res, "Could not download the report"));

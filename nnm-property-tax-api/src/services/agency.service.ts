@@ -108,9 +108,12 @@ export interface BreakdownRow {
   amount: number;
 }
 
-async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string[], allCollectors: { username: string; name: string }[]): Promise<DatasetReport> {
+/** The date range, ward and Tax Collector filters as SQL ($1 = from, $2 = to). Null when a collector filter is asked of a dataset without that dimension. */
+function filterClause(cfg: DatasetConfig, f: ReportFilters): { params: unknown[]; filterSql: string } | null {
   const params: unknown[] = [f.from, f.to];
-  let filterSql = "";
+  let filterSql = `
+       AND ${cfg.ts} >= (($1::date)::timestamp AT TIME ZONE 'Asia/Kolkata')
+       AND ${cfg.ts} <  ((($2::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')`;
   if (f.ward) {
     params.push(f.ward);
     filterSql += ` AND ${cfg.ward} = $${params.length}`;
@@ -124,13 +127,18 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
     filterSql += ` AND ${cfg.collUser} = $${params.length}`;
   }
   if (f.collector) {
-    if (!cfg.collUser) {
-      // A collector filter makes no sense for a dataset without that dimension.
-      return { total: { count: 0, amount: 0, count2: 0 }, series: [], byWard: [], byCollector: [] };
-    }
+    // A collector filter makes no sense for a dataset without that dimension.
+    if (!cfg.collUser) return null;
     params.push(f.collector);
     filterSql += ` AND ${cfg.collUser} = $${params.length}`;
   }
+  return { params, filterSql };
+}
+
+async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string[], allCollectors: { username: string; name: string }[]): Promise<DatasetReport> {
+  const built = filterClause(cfg, f);
+  if (!built) return { total: { count: 0, amount: 0, count2: 0 }, series: [], byWard: [], byCollector: [] };
+  const { params, filterSql } = built;
 
   const sql = `
     SELECT ${bucketSql(f.period, cfg.ts)} AS bucket,
@@ -143,8 +151,6 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
            ${cfg.count2 ? `(COUNT(*) FILTER (WHERE ${cfg.count2}))::int` : "0"} AS n2
       FROM ${cfg.from}
      WHERE ${cfg.where}
-       AND ${cfg.ts} >= (($1::date)::timestamp AT TIME ZONE 'Asia/Kolkata')
-       AND ${cfg.ts} <  ((($2::date) + 1)::timestamp AT TIME ZONE 'Asia/Kolkata')
        ${filterSql}
      GROUP BY 1, 2, 3, 4, 5`;
 
@@ -327,102 +333,106 @@ export interface AgencyReport {
   };
 }
 
+/** The report's datasets: where each one's rows come from and how they map to time, ward, Tax Collector and amount. */
+function datasetConfigs(): Record<string, DatasetConfig> {
+  return {
+  collection: {
+    from: `transactions t
+           JOIN properties p ON p.holding_no = t.holding_no
+           LEFT JOIN admins a ON a.tax_collector_code = t.tax_collector_code AND a.role = 'tax_collector'`,
+    where: `t.status = 'success' AND t.cancelled = FALSE AND t.receipt_no IS NOT NULL`,
+    ts: "t.txn_date",
+    ward: "btrim(p.ward)",
+    collUser: "COALESCE(a.username, CASE WHEN t.collected_by_role = 'tax_collector' THEN t.collected_by_username END, t.tax_collector_code)",
+    collName: "COALESCE(a.display_name, t.tax_collector_name, t.collected_by, t.tax_collector_code)",
+    amount: "t.amount_received",
+    // Payment-mode-wise split of the collection.
+    // Spellings of the same mode from the old data are counted together (CHEQUE / Cheque, DD / Demand Draft ...).
+    typeExpr: `CASE lower(btrim(COALESCE(t.payment_mode, '')))
+                 WHEN '' THEN 'Unknown'
+                 WHEN 'cash' THEN 'Cash'
+                 WHEN 'cheque' THEN 'Cheque'
+                 WHEN 'dd' THEN 'Demand Draft'
+                 WHEN 'demand draft' THEN 'Demand Draft'
+                 WHEN 'upi' THEN 'UPI'
+                 WHEN 'online / upi' THEN 'UPI'
+                 WHEN 'card' THEN 'Card'
+                 WHEN 'online banking' THEN 'Online Banking'
+                 WHEN 'online' THEN 'Online'
+                 ELSE btrim(t.payment_mode) END`,
+    fillWards: true,
+    fillCollectors: true,
+  },
+  noticesGenerated: {
+    from: `demand_notices d JOIN properties p ON p.holding_no = d.holding_no`,
+    where: `d.cancelled = FALSE`,
+    ts: "d.notice_date",
+    ward: "btrim(p.ward)",
+    collUser: null,
+    collName: "",
+    amount: "d.total_amount_demanded",
+    // Delivered = at least one signed receiving copy has been uploaded for the notice.
+    count2: `EXISTS (SELECT 1 FROM demand_notice_receiving_copies c WHERE c.demand_no = d.demand_no)`,
+    fillWards: true,
+    fillCollectors: false,
+  },
+  receivingCopies: {
+    from: `demand_notice_receiving_copies c
+           JOIN demand_notices d ON d.demand_no = c.demand_no
+           JOIN properties p ON p.holding_no = d.holding_no
+           LEFT JOIN admins a ON a.username = c.uploaded_by_username`,
+    where: "TRUE",
+    ts: "c.uploaded_at",
+    ward: "btrim(p.ward)",
+    collUser: "COALESCE(a.username, c.uploaded_by_username)",
+    collName: "COALESCE(a.display_name, c.uploaded_by_display_name)",
+    fillWards: true,
+    fillCollectors: true,
+  },
+  resurveyFlags: {
+    from: `property_resurvey_flags f
+           JOIN properties p ON p.holding_no = f.holding_no
+           LEFT JOIN admins a ON a.username = f.flagged_by_username`,
+    where: "TRUE",
+    ts: "f.flagged_at",
+    ward: "btrim(p.ward)",
+    collUser: "COALESCE(a.username, f.flagged_by_username)",
+    collName: "COALESCE(a.display_name, f.flagged_by_display_name)",
+    count2: "f.status = 'open'",
+    fillWards: false,
+    fillCollectors: true,
+  },
+  newHouses: {
+    from: `unsurveyed_houses u LEFT JOIN admins a ON a.username = u.recorded_by_username`,
+    where: "TRUE",
+    ts: "u.recorded_at",
+    ward: "btrim(u.ward)",
+    collUser: "COALESCE(a.username, u.recorded_by_username)",
+    collName: "COALESCE(a.display_name, u.recorded_by_display_name)",
+    fillWards: false,
+    fillCollectors: true,
+  },
+  collectionIssues: {
+    from: `collection_issues ci
+           JOIN properties p ON p.holding_no = ci.holding_no
+           LEFT JOIN admins a ON a.username = ci.reported_by_username`,
+    where: "TRUE",
+    ts: "ci.reported_at",
+    ward: "btrim(p.ward)",
+    collUser: "COALESCE(a.username, ci.reported_by_username)",
+    collName: "COALESCE(a.display_name, ci.reported_by_display_name)",
+    typeExpr: "ci.issue_type",
+    fillWards: false,
+    fillCollectors: true,
+  },
+};
+}
+
 export async function buildAgencyReport(f: ReportFilters): Promise<AgencyReport> {
   const { wards, collectors } = await listReportFilterOptions(f.wardScope, f.selfCollector);
   const collList = collectors.map((c) => ({ username: c.username, name: c.name }));
 
-  const configs: Record<string, DatasetConfig> = {
-    collection: {
-      from: `transactions t
-             JOIN properties p ON p.holding_no = t.holding_no
-             LEFT JOIN admins a ON a.tax_collector_code = t.tax_collector_code AND a.role = 'tax_collector'`,
-      where: `t.status = 'success' AND t.cancelled = FALSE AND t.receipt_no IS NOT NULL`,
-      ts: "t.txn_date",
-      ward: "btrim(p.ward)",
-      collUser: "COALESCE(a.username, CASE WHEN t.collected_by_role = 'tax_collector' THEN t.collected_by_username END, t.tax_collector_code)",
-      collName: "COALESCE(a.display_name, t.tax_collector_name, t.collected_by, t.tax_collector_code)",
-      amount: "t.amount_received",
-      // Payment-mode-wise split of the collection.
-      // Spellings of the same mode from the old data are counted together (CHEQUE / Cheque, DD / Demand Draft ...).
-      typeExpr: `CASE lower(btrim(COALESCE(t.payment_mode, '')))
-                   WHEN '' THEN 'Unknown'
-                   WHEN 'cash' THEN 'Cash'
-                   WHEN 'cheque' THEN 'Cheque'
-                   WHEN 'dd' THEN 'Demand Draft'
-                   WHEN 'demand draft' THEN 'Demand Draft'
-                   WHEN 'upi' THEN 'UPI'
-                   WHEN 'online / upi' THEN 'UPI'
-                   WHEN 'card' THEN 'Card'
-                   WHEN 'online banking' THEN 'Online Banking'
-                   WHEN 'online' THEN 'Online'
-                   ELSE btrim(t.payment_mode) END`,
-      fillWards: true,
-      fillCollectors: true,
-    },
-    noticesGenerated: {
-      from: `demand_notices d JOIN properties p ON p.holding_no = d.holding_no`,
-      where: `d.cancelled = FALSE`,
-      ts: "d.notice_date",
-      ward: "btrim(p.ward)",
-      collUser: null,
-      collName: "",
-      amount: "d.total_amount_demanded",
-      // Delivered = at least one signed receiving copy has been uploaded for the notice.
-      count2: `EXISTS (SELECT 1 FROM demand_notice_receiving_copies c WHERE c.demand_no = d.demand_no)`,
-      fillWards: true,
-      fillCollectors: false,
-    },
-    receivingCopies: {
-      from: `demand_notice_receiving_copies c
-             JOIN demand_notices d ON d.demand_no = c.demand_no
-             JOIN properties p ON p.holding_no = d.holding_no
-             LEFT JOIN admins a ON a.username = c.uploaded_by_username`,
-      where: "TRUE",
-      ts: "c.uploaded_at",
-      ward: "btrim(p.ward)",
-      collUser: "COALESCE(a.username, c.uploaded_by_username)",
-      collName: "COALESCE(a.display_name, c.uploaded_by_display_name)",
-      fillWards: true,
-      fillCollectors: true,
-    },
-    resurveyFlags: {
-      from: `property_resurvey_flags f
-             JOIN properties p ON p.holding_no = f.holding_no
-             LEFT JOIN admins a ON a.username = f.flagged_by_username`,
-      where: "TRUE",
-      ts: "f.flagged_at",
-      ward: "btrim(p.ward)",
-      collUser: "COALESCE(a.username, f.flagged_by_username)",
-      collName: "COALESCE(a.display_name, f.flagged_by_display_name)",
-      count2: "f.status = 'open'",
-      fillWards: false,
-      fillCollectors: true,
-    },
-    newHouses: {
-      from: `unsurveyed_houses u LEFT JOIN admins a ON a.username = u.recorded_by_username`,
-      where: "TRUE",
-      ts: "u.recorded_at",
-      ward: "btrim(u.ward)",
-      collUser: "COALESCE(a.username, u.recorded_by_username)",
-      collName: "COALESCE(a.display_name, u.recorded_by_display_name)",
-      fillWards: false,
-      fillCollectors: true,
-    },
-    collectionIssues: {
-      from: `collection_issues ci
-             JOIN properties p ON p.holding_no = ci.holding_no
-             LEFT JOIN admins a ON a.username = ci.reported_by_username`,
-      where: "TRUE",
-      ts: "ci.reported_at",
-      ward: "btrim(p.ward)",
-      collUser: "COALESCE(a.username, ci.reported_by_username)",
-      collName: "COALESCE(a.display_name, ci.reported_by_display_name)",
-      typeExpr: "ci.issue_type",
-      fillWards: false,
-      fillCollectors: true,
-    },
-  };
-
+  const configs = datasetConfigs();
   const [collection, noticesGenerated, receivingCopies, resurveyFlags, newHouses, collectionIssues] = await Promise.all(
     ["collection", "noticesGenerated", "receivingCopies", "resurveyFlags", "newHouses", "collectionIssues"].map((k) => runDataset(configs[k]!, f, wards, collList)),
   );
@@ -677,4 +687,177 @@ export async function listDuesReportWards(): Promise<{ ward: string; pending: nu
   return rows
     .map((r) => ({ ward: r.ward && r.ward !== "" ? r.ward : "(no ward)", pending: r.pending }))
     .sort((a, b) => compareWards(a.ward, b.ward));
+}
+
+// ---------------------------------------------------------------------------
+// Item-wise detail (Dec 2026): one row per receipt, notice, copy, flag, house and issue
+// ---------------------------------------------------------------------------
+
+/** Most rows a detail sheet carries; a longer range should be downloaded in parts. */
+export const DETAIL_ROW_LIMIT = 100000;
+
+const istDate = (ts: string) => `to_char(${ts} AT TIME ZONE 'Asia/Kolkata', 'DD-MM-YYYY')`;
+const istTime = (ts: string) => `to_char(${ts} AT TIME ZONE 'Asia/Kolkata', 'HH12:MI AM')`;
+
+export interface AgencyDetails {
+  collection: Record<string, unknown>[];
+  noticesGenerated: Record<string, unknown>[];
+  receivingCopies: Record<string, unknown>[];
+  resurveyFlags: Record<string, unknown>[];
+  newHouses: Record<string, unknown>[];
+  collectionIssues: Record<string, unknown>[];
+  /** Sheets cut off at DETAIL_ROW_LIMIT. */
+  truncated: string[];
+}
+
+/** Columns (quoted aliases become the Excel headers) and order for each dataset's detail sheet. */
+function detailSelects(cfgs: Record<string, DatasetConfig>): Record<string, { joins?: string; select: string; order: string }> {
+  const c = cfgs;
+  return {
+    collection: {
+      // The notice the receipt paid: the one recorded on it, else the notice marked settled by this receipt.
+      joins: `LEFT JOIN LATERAL (
+                SELECT n.demand_no, n.notice_date, n.total_amount_demanded FROM demand_notices n
+                 WHERE n.demand_no = t.demand_no
+                    OR (t.demand_no IS NULL AND n.settled_receipt_no = t.receipt_no AND n.holding_no = t.holding_no)
+                 ORDER BY (n.demand_no = t.demand_no) DESC NULLS LAST, n.notice_date DESC
+                 LIMIT 1) dn ON TRUE`,
+      select: `t.receipt_no AS "Receipt No",
+               ${istDate("t.txn_date")} AS "Date",
+               ${istTime("t.txn_date")} AS "Time",
+               btrim(p.ward) AS "Ward",
+               t.holding_no AS "Holding No",
+               p.owner_name AS "Owner",
+               ${c.collection!.typeExpr} AS "Payment mode",
+               t.amount_received::float8 AS "Amount (Rs)",
+               CASE WHEN ${c.collection!.collUser} IS NULL THEN 'Not attributed to a collector' ELSE ${c.collection!.collName} END AS "Tax Collector",
+               CASE WHEN t.payment_mode = 'Online' OR t.collected_by = 'Citizen Self-Service' THEN 'Online payment gateway'
+                    ELSE t.collected_by END AS "Received by",
+               CASE WHEN t.payment_mode = 'Online' OR t.collected_by = 'Citizen Self-Service' THEN 'Online (citizen)'
+                    WHEN t.collected_by_role = 'tax_collector' THEN 'Tax Collector (field)'
+                    WHEN t.collected_by_role = 'operator' THEN 'Counter Operator'
+                    WHEN t.collected_by_role = 'agency_operator' THEN 'Agency Operator'
+                    ELSE 'Other / older record' END AS "Received at",
+               CASE WHEN dn.demand_no IS NOT NULL THEN 'Yes' ELSE 'No' END AS "Paid against demand notice",
+               dn.demand_no AS "Demand notice No",
+               ${istDate("dn.notice_date")} AS "Notice date",
+               dn.total_amount_demanded::float8 AS "Notice amount (Rs)",
+               t.arrear_periods_paid AS "Periods paid",
+               t.instrument_no AS "Cheque / DD / UTR No",
+               to_char(t.instrument_date, 'DD-MM-YYYY') AS "Instrument date",
+               t.bank_name AS "Bank",
+               t.order_id AS "Online order ID",
+               t.counter AS "Counter",
+               initcap(replace(t.reconcile_status, '_', ' ')) AS "Reconciliation"`,
+      order: "t.txn_date, t.receipt_no",
+    },
+    noticesGenerated: {
+      select: `d.demand_no AS "Demand notice No",
+               ${istDate("d.notice_date")} AS "Date",
+               ${istTime("d.notice_date")} AS "Time",
+               btrim(p.ward) AS "Ward",
+               d.holding_no AS "Holding No",
+               p.owner_name AS "Owner",
+               d.total_amount_demanded::float8 AS "Amount demanded (Rs)",
+               concat_ws(' to ', d.demand_from_year, d.demand_upto_year) AS "Years",
+               d.reminder_number AS "Reminder No",
+               d.generated_by AS "Generated by",
+               CASE WHEN EXISTS (SELECT 1 FROM demand_notice_receiving_copies rc WHERE rc.demand_no = d.demand_no) THEN 'Yes' ELSE 'No' END AS "Delivered (copy uploaded)",
+               CASE WHEN d.settled THEN 'Yes' ELSE 'No' END AS "Paid",
+               d.settled_receipt_no AS "Paid by receipt No",
+               ${istDate("d.settled_at")} AS "Paid on"`,
+      order: "d.notice_date, d.demand_no",
+    },
+    receivingCopies: {
+      select: `c.demand_no AS "Demand notice No",
+               c.copy_no AS "Copy No",
+               ${istDate("c.uploaded_at")} AS "Date",
+               ${istTime("c.uploaded_at")} AS "Time",
+               btrim(p.ward) AS "Ward",
+               d.holding_no AS "Holding No",
+               p.owner_name AS "Owner",
+               ${c.receivingCopies!.collName} AS "Uploaded by",
+               d.total_amount_demanded::float8 AS "Notice amount (Rs)",
+               c.water_connection_status AS "Water connection",
+               c.latitude::float8 AS "Latitude",
+               c.longitude::float8 AS "Longitude"`,
+      order: "c.uploaded_at, c.id",
+    },
+    resurveyFlags: {
+      select: `${istDate("f.flagged_at")} AS "Date",
+               ${istTime("f.flagged_at")} AS "Time",
+               btrim(p.ward) AS "Ward",
+               f.holding_no AS "Holding No",
+               p.owner_name AS "Owner",
+               ${c.resurveyFlags!.collName} AS "Flagged by",
+               f.remarks AS "Remarks",
+               initcap(replace(f.status, '_', ' ')) AS "Status",
+               f.reviewed_by_display_name AS "Reviewed by",
+               ${istDate("f.reviewed_at")} AS "Reviewed on",
+               f.review_notes AS "Review notes"`,
+      order: "f.flagged_at, f.id",
+    },
+    newHouses: {
+      select: `${istDate("u.recorded_at")} AS "Date",
+               ${istTime("u.recorded_at")} AS "Time",
+               btrim(u.ward) AS "Ward",
+               u.locality AS "Locality",
+               u.house_no AS "House No",
+               u.address AS "Address",
+               u.landmark AS "Landmark",
+               u.owner_name AS "Owner",
+               ${c.newHouses!.collName} AS "Recorded by",
+               initcap(replace(u.status, '_', ' ')) AS "Status",
+               u.notes AS "Notes",
+               u.latitude::float8 AS "Latitude",
+               u.longitude::float8 AS "Longitude"`,
+      order: "u.recorded_at, u.id",
+    },
+    collectionIssues: {
+      select: `${istDate("ci.reported_at")} AS "Date",
+               ${istTime("ci.reported_at")} AS "Time",
+               btrim(p.ward) AS "Ward",
+               ci.holding_no AS "Holding No",
+               p.owner_name AS "Owner",
+               initcap(replace(ci.issue_type, '_', ' ')) AS "Issue",
+               ci.notes AS "Notes",
+               ${c.collectionIssues!.collName} AS "Reported by",
+               initcap(replace(ci.status, '_', ' ')) AS "Status",
+               initcap(replace(ci.resolved_how, '_', ' ')) AS "Resolved how",
+               ${istDate("ci.resolved_at")} AS "Resolved on",
+               ci.resolution_note AS "Resolution note"`,
+      order: "ci.reported_at, ci.id",
+    },
+  };
+}
+
+/** Every receipt, notice, receiving copy, resurvey flag, new house and collection issue in the range, with the same ward / Tax Collector filters as the report. */
+export async function buildAgencyDetails(f: ReportFilters): Promise<AgencyDetails> {
+  const cfgs = datasetConfigs();
+  const selects = detailSelects(cfgs);
+  const truncated: string[] = [];
+  const keys = ["collection", "noticesGenerated", "receivingCopies", "resurveyFlags", "newHouses", "collectionIssues"] as const;
+  const results = await Promise.all(
+    keys.map(async (k) => {
+      const cfg = cfgs[k]!;
+      const sel = selects[k]!;
+      const built = filterClause(cfg, f);
+      if (!built) return [];
+      const { rows } = await pool.query<Record<string, unknown>>(
+        `SELECT ${sel.select}
+           FROM ${cfg.from} ${sel.joins ?? ""}
+          WHERE ${cfg.where} ${built.filterSql}
+          ORDER BY ${sel.order}
+          LIMIT ${DETAIL_ROW_LIMIT + 1}`,
+        built.params,
+      );
+      if (rows.length > DETAIL_ROW_LIMIT) {
+        truncated.push(k);
+        rows.length = DETAIL_ROW_LIMIT;
+      }
+      return rows;
+    }),
+  );
+  const [collection, noticesGenerated, receivingCopies, resurveyFlags, newHouses, collectionIssues] = results;
+  return { collection: collection!, noticesGenerated: noticesGenerated!, receivingCopies: receivingCopies!, resurveyFlags: resurveyFlags!, newHouses: newHouses!, collectionIssues: collectionIssues!, truncated };
 }
