@@ -632,6 +632,19 @@ export default function AdminDashboardPage() {
                 </Link>
               )}
               {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
+                <Link href="/admin/prev-year-basis" className={cardClass}>
+                  <span className={iconWrapClass}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">Previous-Year Tax Figures</h3>
+                  <p className="text-sm text-slate-500">
+                    {admin.role === "tax_daroga"
+                      ? "For a holding, compare imported and present survey figures for unpaid previous years, and choose which one the demand uses."
+                      : "For a holding, see the imported and present survey figures for unpaid previous years and which one is charged."}
+                  </p>
+                </Link>
+              )}
+              {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
                 <Link href="/admin/receipt-search" className={cardClass}>
                   <span className={iconWrapClass}>
                     <Receipt className="h-6 w-6" strokeWidth={1.8} />

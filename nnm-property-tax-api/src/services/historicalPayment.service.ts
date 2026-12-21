@@ -8,7 +8,7 @@ import { assertUploadSize } from "../utils/uploadLimits";
 import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils/assessmentYear";
 import { propertyRepository } from "../repositories/property.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
-import { missingTaxYears, stageForYear, yearRangesLabel, yearTax } from "./arrears.service";
+import { missingTaxYears, stageForYear, basisOf, yearRangesLabel, yearTax } from "./arrears.service";
 import type { AdminTokenPayload } from "../types/admin.types";
 import type { PropertyRow, TaxHistoryStageRow } from "../types/property.types";
 
@@ -95,7 +95,7 @@ export function settle(property: PropertyRow, stages: TaxHistoryStageRow[], paym
   const statement: StatementYear[] = [];
   let dueBefore = 0;
   for (let y = startYear; y <= currentYear; y++) {
-    const stage = stageForYear(stages, y);
+    const stage = stageForYear(stages, y, basisOf(property));
     const tax = stage ? r2(yearTax(property, stage, y)) : 0;
     if (y <= lastCompleted) dueBefore += tax;
     let need = tax;
@@ -351,7 +351,7 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
     let overrideStageId: string | null = null;
     if (now.partial) {
       const y = now.partial.year;
-      const st = stageForYear(stages, y)!;
+      const st = stageForYear(stages, y, basisOf(property))!;
       const { rows: ins } = await client.query<{ id: string }>(
         `INSERT INTO tax_history_stages (holding_no, period_of_assessment, start_year_used, closing_year, arv_in_period, tax_rate_in_period,
                                          annual_tax_amount, years_count, total_amount, override_reason, override_remarks, added_by, added_date, auto_generated)

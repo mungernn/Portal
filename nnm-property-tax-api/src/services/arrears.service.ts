@@ -50,16 +50,23 @@ export function yearTax(property: PropertyRow, stage: TaxHistoryStageRow, yearSt
   return isTaxExemptForYear(property, yearStartNum) ? 0 : num(stage.annual_tax_amount);
 }
 
-/** From this assessment year (2025-26) the tax is taken from the stage derived from the holding's current surveyed floors. */
-const CURRENT_BASIS_FROM_YEAR = 2025;
+/** From this assessment year (2026-27) every year is charged at the figure from the holding's current surveyed floors. */
+export const SURVEY_BASIS_FROM_YEAR = 2026;
+
+/** Which figure a holding's years before SURVEY_BASIS_FROM_YEAR are charged at (migration 224; set by the Tax Daroga). */
+export type PrevYearBasis = "imported" | "survey";
 
 /**
  * The ONE stage whose tax applies to a given year. A holding can have several stages covering the same year - typically
- * an imported (historical) stage plus the stage the system derives from the current floors - and adding them all would
- * charge that year twice. Precedence: an explicit override always wins; from 2025-26 onwards the current-floors
- * (auto-generated) stage; otherwise the imported/entered stage, falling back to the auto-generated one.
+ * an imported (historical) stage plus the stage the system derives from the current floors (auto-generated, rebuilt on
+ * every save of the holding) - and adding them all would charge that year twice. Precedence:
+ *  - an explicit override always wins;
+ *  - from 2026-27, the current-floors (survey) stage;
+ *  - before that, the imported / entered stage, so a previous-year figure already put on a demand notice does not
+ *    change just because the holding was edited - unless the Tax Daroga has set the holding to the survey figure
+ *    (basis "survey"); the survey stage is used for a year that has no imported figure.
  */
-export function stageForYear(stages: TaxHistoryStageRow[], y: number): TaxHistoryStageRow | null {
+export function stageForYear(stages: TaxHistoryStageRow[], y: number, basis: PrevYearBasis = "imported"): TaxHistoryStageRow | null {
   // A stage for the "... to last year" period stays open: its closing_year is only the last year at the time it was
   // computed, and the stage is not recomputed when a new year begins. Without this, every holding would lose (or, with
   // assertNoMissingTaxYears, be blocked for) the year just ended on each 1 April until the holding was next saved.
@@ -70,9 +77,12 @@ export function stageForYear(stages: TaxHistoryStageRow[], y: number): TaxHistor
   if (overridden.length) return newest(overridden);
   const auto = covering.filter((s) => s.auto_generated);
   const manual = covering.filter((s) => !s.auto_generated);
-  if (y >= CURRENT_BASIS_FROM_YEAR && auto.length) return newest(auto);
+  if ((y >= SURVEY_BASIS_FROM_YEAR || basis === "survey") && auto.length) return newest(auto);
   return manual.length ? newest(manual) : newest(auto);
 }
+
+/** The holding's choice for previous years (older rows / test fixtures without the column count as "imported"). */
+export const basisOf = (property: Pick<PropertyRow, "prev_year_basis">): PrevYearBasis => (property.prev_year_basis === "survey" ? "survey" : "imported");
 
 export interface ArrearClearanceStage {
   period: string; // e.g. "2018-2019" or "2018-2019 to 2020-2021"
@@ -111,7 +121,7 @@ export function computeArrearsClearance(
   const coveredYears: YearEntry[] = [];
 
   for (let y = pendingStart; y <= uptoYearNum; y++) {
-    const stage = stageForYear(stages, y);
+    const stage = stageForYear(stages, y, basisOf(property));
     if (stage) coveredYears.push({ year: y, amount: yearTax(property, stage, y) });
   }
 
@@ -177,7 +187,7 @@ export function summarizeArrears(property: PropertyRow, stages: TaxHistoryStageR
   // Late fee accrues per INDIVIDUAL year, anchored to that year's own fine schedule (1 Oct of the
   // following calendar year onward, per calculateRebateOrLateFee's fineStart).
   for (let y = pendingStart; y <= lastYear; y++) {
-    const stage = stageForYear(stages, y);
+    const stage = stageForYear(stages, y, basisOf(property));
     if (!stage) continue;
     stagesUsed.add(Number(stage.id));
     const annualAmount = yearTax(property, stage, y);
@@ -227,7 +237,7 @@ export function computePartPaymentOptions(property: PropertyRow, stages: TaxHist
   let tax = 0;
   let penalty = 0;
   for (let y = pendingStart; y <= lastYear; y++) {
-    const stage = stageForYear(stages, y);
+    const stage = stageForYear(stages, y, basisOf(property));
     if (!stage) break;
     // Exempt from here on (migration 118) - nothing more to clear, so no further options.
     if (isTaxExemptForYear(property, y)) break;
@@ -269,7 +279,7 @@ export function pendingArrearsPeriod(property: PropertyRow, stages: TaxHistorySt
   let last: number | null = null;
   let years = 0;
   for (let y = pendingStart; y <= lastYear; y++) {
-    if (!stageForYear(stages, y)) continue;
+    if (!stageForYear(stages, y, basisOf(property))) continue;
     if (isTaxExemptForYear(property, y)) continue; // nothing owed for an exempt year (migration 118)
     if (first === null) first = y;
     last = y;
@@ -294,7 +304,7 @@ export function missingTaxYears(property: PropertyRow, stages: TaxHistoryStageRo
   const missing: number[] = [];
   for (let y = pendingStart; y <= lastYear; y++) {
     if (isTaxExemptForYear(property, y)) continue;
-    if (!stageForYear(stages, y)) missing.push(y);
+    if (!stageForYear(stages, y, basisOf(property))) missing.push(y);
   }
   return missing;
 }

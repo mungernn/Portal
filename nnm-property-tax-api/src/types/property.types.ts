@@ -61,6 +61,8 @@ export interface PropertyRow {
   tax_payable: string;
   holding_creation_year: string;
   tax_paid_till_year: string | null;
+  /** Migration 224: previous years (before 2026-27) at the imported figure (default) or the survey figure. */
+  prev_year_basis?: "imported" | "survey";
   present_holding_name: string | null;
   present_category: string | null;
   created_by: string;

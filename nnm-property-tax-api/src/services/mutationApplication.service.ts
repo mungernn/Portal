@@ -11,7 +11,7 @@ import { changeRequestRepository } from "../repositories/changeRequest.repositor
 import { searchPropertyByHoldingNo } from "./property.service";
 import { TIER_FINAL_STAGE } from "./changeClassification.service";
 import { annualSolidWasteCharge, solidWasteYearsDue } from "./charges.service";
-import { stageForYear, summarizeArrears } from "./arrears.service";
+import { stageForYear, basisOf, summarizeArrears } from "./arrears.service";
 import { computedStageRows } from "./automaticTaxHistory.service";
 import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils/assessmentYear";
 import { isTaxExemptForYear } from "../utils/taxExemption";
@@ -252,7 +252,7 @@ async function earlierYearsArrears(p: PropertyRow): Promise<number | null> {
     const missing: number[] = [];
     // From 2011-12 (the years the system can work out from floors); earlier years with no record are not charged
     // anywhere in the system (demand notices, counter), so they are not counted here either.
-    for (let y = Math.max(from, FLOOR_BASED_FROM_YEAR); y <= lastYear; y++) if (!stageForYear(stages, y) && !isTaxExemptYear(p, y)) missing.push(y);
+    for (let y = Math.max(from, FLOOR_BASED_FROM_YEAR); y <= lastYear; y++) if (!stageForYear(stages, y, basisOf(p)) && !isTaxExemptYear(p, y)) missing.push(y);
     return missing;
   };
   if (uncovered().length) {

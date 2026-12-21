@@ -1,3 +1,4 @@
+import { getPrevYearBasisHandler, postPrevYearBasisHandler } from "../controllers/prevYearBasis.controller";
 import { getFieldRecords, getLegacy, getOneRecord, postDeleteLegacy, postTakeUp } from "../controllers/migRecord.controller";
 import { getProgressReport, getProgressReportOfficers } from "../controllers/progressReport.controller";
 import {
@@ -1193,6 +1194,9 @@ adminRouter.get(
   requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga", "stall_prabhari", "agency_project_manager", "agency_team_leader"),
   getReceiptSearch,
 );
+// Previous-year figures (migration 224): imported (default) or survey, chosen by the Tax Daroga per holding (prevYearBasis.service.ts).
+adminRouter.get("/prev-year-basis/:holdingNo", requireOldReceiptView, getPrevYearBasisHandler);
+adminRouter.post("/prev-year-basis/:holdingNo", requireAdminRole("tax_daroga"), postPrevYearBasisHandler);
 adminRouter.get("/old-tax-receipts/holding/:holdingNo", requireOldReceiptView, getOldReceiptHolding);
 adminRouter.post("/old-tax-receipts/holding/:holdingNo", requireAdminRole("tax_daroga"), postOldReceipt);
 adminRouter.get("/old-tax-receipts/:id/proof", requireOldReceiptView, getOldReceiptProof);
