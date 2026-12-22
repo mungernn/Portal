@@ -203,3 +203,95 @@ export function latestArv(r: MigRecord): number | null {
     a.y2021on ?? a.y2017to2021 ?? a.y2011to2017 ?? a.y2011to2020 ?? a.y2000to2011 ?? a.y1997to2010 ?? a.y1997to2000 ?? a.pre1996 ?? null
   );
 }
+
+// ---- Old Records dashboard: MIG / MUNG-MIG (by stage) / MNN, with the holdings behind each count ----
+export type MungStage = "not_submitted" | "tax_daroga" | "city_manager" | "other" | "sent_back";
+export type DashCategory = "mig" | "mung" | "mnn";
+export const MUNG_STAGE_LABEL: Record<MungStage, string> = {
+  not_submitted: "Details not yet submitted",
+  tax_daroga: "With Tax Daroga",
+  city_manager: "With City Manager (final)",
+  other: "At another desk (older chain)",
+  sent_back: "Sent back for correction",
+};
+export interface DashWardRow {
+  ward: string;
+  mig: number;
+  notSubmitted: number;
+  taxDaroga: number;
+  cityManager: number;
+  other: number;
+  sentBack: number;
+  mnn: number;
+}
+export interface MigDashboard {
+  totals: {
+    mig: number;
+    mung: { total: number; notSubmitted: number; taxDaroga: number; cityManager: number; other: number; sentBack: number };
+    mnn: number;
+  };
+  wards: DashWardRow[];
+  oldestDays: Partial<Record<MungStage, number | null>>;
+  scoped: boolean;
+}
+export interface DashListRow {
+  holdingNo: string | null;
+  formerNo: string | null;
+  ward: string | null;
+  ownerName: string | null;
+  oldHoldingNo: string | null;
+  oldPid: string | null;
+  stage: MungStage | null;
+  stageDetail: string | null;
+  enteredBy: string | null;
+  note: string | null;
+  since: string | null;
+  days: number | null;
+  by: string | null;
+}
+export const fetchMigDashboard = () => call<MigDashboard>("/admin/old-records-dashboard");
+export const fetchMigDashboardList = (f: {
+  category: DashCategory;
+  stage?: string;
+  ward?: string;
+  q?: string;
+  page?: number;
+  all?: boolean;
+}) =>
+  call<{ category: DashCategory; rows: DashListRow[]; total: number; page: number; pageSize: number }>(
+    `/admin/old-records-dashboard/list?${new URLSearchParams(
+      Object.entries({ ...f, all: f.all ? "1" : "" })
+        .filter(([, v]) => v !== undefined && v !== "")
+        .map(([k, v]) => [k, String(v)]),
+    )}`,
+  );
+
+export interface SurveyorDayRow {
+  date: string;
+  officer: string;
+  role: string;
+  submitted: number;
+  resubmitted: number;
+  forwarded: number;
+  finalApproved: number;
+  sentBack: number;
+  rejected: number;
+}
+export interface SurveyorRow {
+  surveyor: string;
+  submitted: number;
+  resubmitted: number;
+  forwarded: number;
+  finalApproved: number;
+  sentBack: number;
+  rejected: number;
+  pendingNotSubmitted: number;
+  pendingSentBack: number;
+  withTaxDaroga: number;
+  withCityManager: number;
+  withOther: number;
+}
+export const fetchMigSurveyorReport = (f: { from?: string; to?: string; ward?: string }) =>
+  call<{ from: string; to: string; days: SurveyorDayRow[]; surveyors: SurveyorRow[] }>(
+    `/admin/old-records-dashboard/surveyors?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][])}`,
+  );

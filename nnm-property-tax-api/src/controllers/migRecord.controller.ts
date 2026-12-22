@@ -1,3 +1,4 @@
+import { migDashboardList, migDashboardSummary, migSurveyorReport } from "../services/migDashboard.service";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { asyncHandler } from "../middleware/asyncHandler";
@@ -136,4 +137,31 @@ export const getOneRecord = asyncHandler(async (req: Request, res: Response) => 
 });
 export const postTakeUp = asyncHandler(async (req: Request, res: Response) => {
   res.json(await takeUp(req.admin!, id(req.params.id)));
+});
+
+/** GET /admin/old-records-dashboard - MIG / MUNG-MIG (by stage) / MNN counts, ward by ward. */
+export const getMigDashboard = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await migDashboardSummary(req.admin!));
+});
+
+/** GET /admin/old-records-dashboard/list?category=mig|mung|mnn&stage=&ward=&q=&page=&all=1 - the holdings behind a count. */
+export const getMigDashboardList = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query;
+  res.json(
+    await migDashboardList(req.admin!, {
+      category: typeof q.category === "string" ? q.category : undefined,
+      stage: typeof q.stage === "string" ? q.stage : undefined,
+      ward: typeof q.ward === "string" && q.ward ? q.ward : undefined,
+      q: typeof q.q === "string" ? q.q.slice(0, 80) : undefined,
+      page: Number(q.page) || 1,
+      all: q.all === "1",
+    }),
+  );
+});
+
+/** GET /admin/old-records-dashboard/surveyors?from=&to=&ward= - date-wise surveys by surveyor and actions at the next levels; pending now by surveyor. */
+export const getMigSurveyorReport = asyncHandler(async (req: Request, res: Response) => {
+  const q = req.query;
+  const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
+  res.json(await migSurveyorReport(req.admin!, { from: str(q.from), to: str(q.to), ward: str(q.ward) }));
 });

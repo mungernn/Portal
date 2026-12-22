@@ -21,7 +21,7 @@ import { assertNoPendingAlreadyRegistered } from "./surveyAlreadyRegistered.serv
 
 // Field work on old records: a Tax Surveyor in his own wards; the MIG Surveyor (old holdings only) in the wards given to him.
 const FIELD_ROLES = ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"] as const;
-const FIELD_VIEW_ROLES = [...FIELD_ROLES, "city_manager", "deputy_commissioner"] as const;
+export const FIELD_VIEW_ROLES = [...FIELD_ROLES, "city_manager", "deputy_commissioner"] as const;
 const isIn = (roles: readonly string[], u: AdminTokenPayload) => roles.includes(u.role);
 export const migNo = (n: number | string) => `MIG-${String(n).padStart(MIGRATED_HOLDING_NO_DIGITS, "0")}`;
 const holdingFor = (n: number | string) => MIGRATED_HOLDING_NO_PREFIX + String(n).padStart(MIGRATED_HOLDING_NO_DIGITS, "0");

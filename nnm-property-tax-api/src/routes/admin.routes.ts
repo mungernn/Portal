@@ -1,5 +1,14 @@
 import { getPrevYearBasisHandler, postPrevYearBasisHandler } from "../controllers/prevYearBasis.controller";
-import { getFieldRecords, getLegacy, getOneRecord, postDeleteLegacy, postTakeUp } from "../controllers/migRecord.controller";
+import {
+  getFieldRecords,
+  getLegacy,
+  getMigDashboard,
+  getMigDashboardList,
+  getMigSurveyorReport,
+  getOneRecord,
+  postDeleteLegacy,
+  postTakeUp,
+} from "../controllers/migRecord.controller";
 import { getProgressReport, getProgressReportOfficers } from "../controllers/progressReport.controller";
 import {
   getHistoricalHolding,
@@ -728,6 +737,9 @@ adminRouter.post("/mig-records/legacy/delete", postDeleteLegacy);
 adminRouter.get("/progress-report", getProgressReport);
 // Supervisors (Commissioner / DMC / City Manager: anyone; Tax Daroga / Project Manager: field staff) - checked in the service.
 adminRouter.get("/progress-report/officers", requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga", "agency_project_manager"), getProgressReportOfficers);
+adminRouter.get("/old-records-dashboard", getMigDashboard);
+adminRouter.get("/old-records-dashboard/list", getMigDashboardList);
+adminRouter.get("/old-records-dashboard/surveyors", getMigSurveyorReport);
 adminRouter.get("/old-records", getFieldRecords);
 adminRouter.get("/old-records/:id", getOneRecord);
 adminRouter.post("/old-records/:id/take-up", postTakeUp);
