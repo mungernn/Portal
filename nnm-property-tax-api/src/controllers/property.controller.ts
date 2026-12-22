@@ -1,4 +1,4 @@
-import { collectorWardScope, wardAllowed } from "../middleware/collectorWardGuard";
+import { listSurveyWorklist, surveyWorklistCounts } from "../services/surveyWorklist.service";
 import type { Request, Response } from "express";
 import { z } from "zod";
 import { holdingNoSchema } from "../utils/holdingNoSchema";
@@ -97,14 +97,20 @@ export const postRecordPropertySurvey = asyncHandler(async (req: Request, res: R
   res.status(200).json({ property: updated });
 });
 
-const surveyListQuerySchema = z.object({ status: z.enum(["to_be_surveyed", "surveyed"]) });
+const surveyListQuerySchema = z.object({ status: z.enum(["to_be_surveyed", "surveyed", "to_survey", "with_tax_daroga"]) });
 
-/** GET /api/v1/properties/survey-list?status=to_be_surveyed|surveyed - the survey worklist. */
+/**
+ * GET /api/v1/properties/survey-list?status=to_survey|with_tax_daroga - the Property Survey Worklist, each holding with
+ * its ward's Tax Surveyor (surveyWorklist.service.ts). The older values to_be_surveyed / surveyed map to the two tabs.
+ */
 export const getPropertySurveyList = asyncHandler(async (req: Request, res: Response) => {
   const parsed = surveyListQuerySchema.safeParse(req.query);
   if (!parsed.success) throw ApiError.badRequest("Invalid status", parsed.error.flatten().fieldErrors);
-  let properties = await propertyRepository.listBySurveyStatus(parsed.data.status);
-  const scope = await collectorWardScope(req.admin);
-  if (scope !== null) properties = properties.filter((p) => wardAllowed(scope, p.ward));
-  res.status(200).json({ properties });
+  const tab = parsed.data.status === "with_tax_daroga" || parsed.data.status === "surveyed" ? "with_tax_daroga" : "to_survey";
+  res.status(200).json({ properties: await listSurveyWorklist(req.admin, tab) });
+});
+
+/** GET /api/v1/properties/survey-list/counts - pending counts for the dashboard button (scoped like the list). */
+export const getPropertySurveyCounts = asyncHandler(async (req: Request, res: Response) => {
+  res.status(200).json(await surveyWorklistCounts(req.admin));
 });

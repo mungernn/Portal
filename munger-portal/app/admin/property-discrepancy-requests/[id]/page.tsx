@@ -196,11 +196,21 @@ export default function PropertyDiscrepancyRequestDetailPage() {
             <div className="flex items-start justify-between rounded-xl border border-slate-200 bg-white p-6">
               <div>
                 <p className="font-mono text-lg font-semibold text-slate-900">{detail.request.holding_no}</p>
+                {detail.request.purpose === "survey" && (
+                  <p className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-nnm-blue">
+                    Property Survey Worklist - survey by the ward&apos;s Tax Surveyor. The Tax Daroga can correct the overall details (plot
+                    area, road type, owner, use ...) and approve; the floors are the surveyor&apos;s and cannot be changed here.
+                  </p>
+                )}
                 <p className="mt-1 text-sm text-slate-500">
-                  Reported by {detail.request.reported_by_display_name} on {new Date(detail.request.reported_at).toLocaleString("en-IN")}
+                  {detail.request.purpose === "survey" ? "Surveyed" : "Reported"} by {detail.request.reported_by_display_name} on{" "}
+                  {new Date(detail.request.reported_at).toLocaleString("en-IN")}
                 </p>
                 <p className="mt-2 text-sm text-slate-700">
-                  <span className="font-medium">What the Tax Collector found:</span> {detail.request.discrepancy_notes}
+                  <span className="font-medium">
+                    {detail.request.purpose === "survey" ? "Surveyor's remarks:" : "What the Tax Collector found:"}
+                  </span>{" "}
+                  {detail.request.discrepancy_notes}
                 </p>
                 <div className="mt-3">
                   <FloorChangeSummary
@@ -267,6 +277,7 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                   onChange={setEditForm}
                   usageTypes={formOptions?.usageTypes ?? []}
                   solidWasteChargeTypes={formOptions?.solidWasteChargeTypes ?? []}
+                  floorsLocked={detail.request.purpose === "survey"}
                 />
               ) : (
                 <PropertyChangeReview

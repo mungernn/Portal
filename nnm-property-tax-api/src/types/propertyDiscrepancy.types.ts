@@ -4,6 +4,8 @@ import type { AdminRole } from "./admin.types";
 export type PropertyDiscrepancyStatus = "pending" | "approved" | "rejected" | "reverted";
 
 export interface PropertyDiscrepancyRequestRow {
+  /** Migration 225: 'survey' = a Property Survey Worklist survey (Tax Daroga only); default 'discrepancy'. */
+  purpose?: "discrepancy" | "survey";
   id: number;
   holding_no: string;
   reported_by_username: string;

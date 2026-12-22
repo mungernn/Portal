@@ -20,6 +20,8 @@ export const propertyDiscrepancyRepository = {
     ownerPhotoPath: string | null;
     /** Where the chain starts (firstDiscrepancyStage); default the Tax Surveyor. */
     firstStage?: string;
+    /** 'survey' for a Property Survey Worklist survey (migration 225). */
+    purpose?: "discrepancy" | "survey";
   }): Promise<PropertyDiscrepancyRequestRow> {
     const client = await pool.connect();
     try {
@@ -27,8 +29,8 @@ export const propertyDiscrepancyRepository = {
       const { rows } = await client.query<PropertyDiscrepancyRequestRow>(
         `INSERT INTO property_discrepancy_requests (
           holding_no, reported_by_username, reported_by_display_name, discrepancy_notes, proposed_data, current_stage,
-          gps_lat, gps_lng, photo_path, previous_receipt_photo_path, aadhaar_photo_path, owner_photo_path
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+          gps_lat, gps_lng, photo_path, previous_receipt_photo_path, aadhaar_photo_path, owner_photo_path, purpose
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
         RETURNING *`,
         [
           input.holdingNo,
@@ -43,6 +45,7 @@ export const propertyDiscrepancyRepository = {
           input.previousReceiptPhotoPath,
           input.aadhaarPhotoPath,
           input.ownerPhotoPath,
+          input.purpose ?? "discrepancy",
         ],
       );
       const request = rows[0]!;

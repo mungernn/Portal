@@ -1864,6 +1864,8 @@ export async function savePropertyAdmin(holdingNo: string, payload: Record<strin
 
 export interface PropertyDiscrepancyRequest {
   id: number;
+  /** 'survey' = a Property Survey Worklist survey (the Tax Daroga checks it; floors are the surveyor's). */
+  purpose?: "discrepancy" | "survey";
   holding_no: string;
   reported_by_username: string;
   reported_by_display_name: string;
@@ -1891,6 +1893,8 @@ export interface PropertyDiscrepancyRequest {
 }
 
 export interface ReportDiscrepancyInput {
+  /** 'survey' = a Property Survey Worklist survey by the ward's Tax Surveyor. */
+  purpose?: "discrepancy" | "survey";
   discrepancyNotes: string;
   proposedData: Record<string, unknown>;
   gpsLat?: number | null;

@@ -1,5 +1,7 @@
 "use client";
 
+import { getAdminToken } from "@/lib/admin-auth";
+import { fetchPropertySurveyCounts } from "@/lib/operator-api";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -93,6 +95,8 @@ export default function AdminDashboardPage() {
   const [myTradeLicensePendingCount, setMyTradeLicensePendingCount] = useState<number | null>(null);
   const [newHoldingPending, setNewHoldingPending] = useState<NewHoldingPending | null>(null);
   const [kycPending, setKycPending] = useState<number | null>(null);
+  // Property Survey Worklist: holdings for the Tax Surveyor to survey (his wards) / surveys waiting for the Tax Daroga.
+  const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
   const [resolutionsWaiting, setResolutionsWaiting] = useState<number | null>(null);
   const [alreadyRegisteredPending, setAlreadyRegisteredPending] = useState<number | null>(null);
@@ -176,6 +180,11 @@ export default function AdminDashboardPage() {
       fetchSettlementPendingCount()
         .then(setHistoricalPending)
         .catch(() => setHistoricalPending(null));
+    }
+    if (admin.role === "tax_surveyor" || admin.role === "tax_daroga") {
+      fetchPropertySurveyCounts(getAdminToken())
+        .then((c) => setSurveyWorklistPending(admin.role === "tax_surveyor" ? c.toSurvey : c.withTaxDaroga))
+        .catch(() => setSurveyWorklistPending(null));
     }
     if (["tax_daroga", "city_manager", "deputy_commissioner"].includes(admin.role)) {
       fetchKycPending()
@@ -1021,7 +1030,7 @@ export default function AdminDashboardPage() {
                 )}
               </DashboardGroup>
 
-              <DashboardGroup id="field-survey" title="Field Survey" description="Surveys, field work, old records (MIG) and missing houses." icon={<MapPin className="h-6 w-6" strokeWidth={1.8} />} highlight={false}>
+              <DashboardGroup id="field-survey" title="Field Survey" description="Surveys, field work, old records (MIG) and missing houses." icon={<MapPin className="h-6 w-6" strokeWidth={1.8} />} highlight={(surveyWorklistPending ?? 0) > 0}>
                 {admin.role === "tax_surveyor" && (
                   <Link href="/admin/my-field-work" className={cardClass}>
                     <span className={iconWrapClass}>
@@ -1113,12 +1122,21 @@ export default function AdminDashboardPage() {
                   </Link>
                 )}
                 {["tax_surveyor", "tax_daroga", "city_manager", "commissioner"].includes(admin.role) && (
-                  <Link href="/admin/property-survey-worklist" className={cardClass}>
-                    <span className={iconWrapClass}>
+                  <Link href="/admin/property-survey-worklist" className={deskCardClass(surveyWorklistPending)}>
+                    <span className={deskIconWrapClass(surveyWorklistPending)}>
                       <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
                     </span>
-                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">Property Survey Worklist</h3>
-                    <p className="text-sm text-slate-500">Holdings with only historical ARV, waiting for a physical survey - and those surveyed, awaiting finalisation.</p>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                      Property Survey Worklist
+                      {surveyWorklistPending ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{surveyWorklistPending}</span> : null}
+                    </h3>
+                    <p className="text-sm text-slate-500">
+                      {admin.role === "tax_surveyor"
+                        ? "Holdings of your wards to survey - enter every floor; it goes to the Tax Daroga."
+                        : admin.role === "tax_daroga"
+                          ? "Surveys from the ward Tax Surveyors waiting for your check and approval."
+                          : "Holdings whose area / floors are not on record: surveyed by the ward's Tax Surveyor, approved by the Tax Daroga."}
+                    </p>
                   </Link>
                 )}
               </DashboardGroup>

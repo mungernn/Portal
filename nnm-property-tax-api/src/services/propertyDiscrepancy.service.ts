@@ -12,7 +12,7 @@ import { getNextFinalizedMigratedHoldingNo } from "./holdingNumberSeries.service
 import { migratedHoldingSurveyRepository } from "../repositories/migratedHoldingSurvey.repository";
 import { MIGRATED_HOLDING_NO_PREFIX } from "../constants/taxRates";
 import { entryRevertEventRepository } from "../repositories/entryRevertEvent.repository";
-import { nextPropertyDiscrepancyStage, discrepancyStagesFor, firstDiscrepancyStage } from "../types/admin.types";
+import { nextPropertyDiscrepancyStage, discrepancyStagesFor, firstDiscrepancyStage, type DiscrepancyPurpose } from "../types/admin.types";
 import { env } from "../config/env";
 import { assertFloorChangeStated } from "./floorChange.service";
 import { ApiError } from "../utils/ApiError";
@@ -24,9 +24,39 @@ import { photoOrDocumentExt } from "../utils/uploadLimits";
 const DOCUMENT_KINDS = new Set(["aadhaar", "receipt"]);
 
 /** The desk whose approval applies the request: the Deputy Commissioner, or the City Manager for an old MUNG-MIG- holding. */
-function finalStageFor(holdingNo: string): AdminRole {
-  const order = discrepancyStagesFor(holdingNo);
+function finalStageFor(holdingNo: string, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole {
+  const order = discrepancyStagesFor(holdingNo, purpose);
   return order[order.length - 1]!;
+}
+
+/**
+ * Property Survey Worklist (migration 225): only the Tax Surveyor of the holding's ward (any Tax Surveyor where the ward
+ * has none) surveys a worklist holding; it must be on the worklist and not an old MUNG-MIG- holding (those have their own
+ * survey entry).
+ */
+async function assertCanSurveyWorklistHolding(holdingNo: string, admin: AdminTokenPayload) {
+  if (admin.role !== "tax_surveyor") throw new ApiError(403, "Only the ward's Tax Surveyor can survey a worklist holding.");
+  if (holdingNo.startsWith(MIGRATED_HOLDING_NO_PREFIX)) throw ApiError.badRequest("Old MUNG-MIG- holdings are surveyed from Old Records (MIG).");
+  const { rows } = await pool.query<{ survey_status: string | null; surveyor: string | null }>(
+    `SELECT p.survey_status, (SELECT ws.username FROM ward_surveyor(p.ward) ws) AS surveyor FROM properties p WHERE p.holding_no = $1`,
+    [holdingNo],
+  );
+  const r = rows[0];
+  if (!r) throw ApiError.notFound("Holding not found.");
+  if (!r.survey_status) throw ApiError.badRequest("This holding is not on the Property Survey Worklist.");
+  if (r.surveyor && r.surveyor !== admin.username) throw new ApiError(403, "This holding's ward is assigned to another Tax Surveyor.");
+}
+
+/** The surveyor's name and code go on the holding when a worklist survey is submitted (no longer typed in by hand). */
+async function markWorklistSurveyed(holdingNo: string, admin: AdminTokenPayload) {
+  await pool.query(
+    `UPDATE properties p
+        SET survey_status = 'surveyed', surveyor_name = $2,
+            surveyor_id_number = COALESCE((SELECT NULLIF(btrim(a.tax_collector_code), '') FROM admins a WHERE a.username = $3), $3),
+            survey_date = (now() AT TIME ZONE 'Asia/Kolkata')::date
+      WHERE p.holding_no = $1 AND p.survey_status IS NOT NULL`,
+    [holdingNo, admin.displayName, admin.username],
+  );
 }
 
 
@@ -128,9 +158,11 @@ export async function reportPropertyDiscrepancy(
   discrepancyNotes: string,
   proposedData: PropertySaveInput,
   photos: DiscrepancyPhotoInputs,
+  purpose: DiscrepancyPurpose = "discrepancy",
 ): Promise<PropertyDiscrepancyRequestRow> {
   const property = await propertyRepository.findByHoldingNo(holdingNo);
   if (!property) throw ApiError.notFound("Holding not found.");
+  if (purpose === "survey") await assertCanSurveyWorklistHolding(holdingNo, admin);
   if (!proposedData.aadhaarNumber?.trim() && !proposedData.ownerDeceased && !proposedData.aadhaarRefused) {
     throw ApiError.badRequest("The holding owner's Aadhaar number is required (or tick that the owner has died / does not agree to give Aadhaar).");
   }
@@ -159,7 +191,7 @@ export async function reportPropertyDiscrepancy(
 
   const savedPhotos = await saveAllDiscrepancyPhotos(holdingNo, photos);
 
-  return propertyDiscrepancyRepository.create({
+  const created = await propertyDiscrepancyRepository.create({
     holdingNo,
     reportedByUsername: admin.username,
     reportedByDisplayName: admin.displayName,
@@ -168,8 +200,11 @@ export async function reportPropertyDiscrepancy(
     gpsLat: photos.gpsLat,
     gpsLng: photos.gpsLng,
     ...savedPhotos,
-    firstStage: firstDiscrepancyStage(holdingNo, admin.role),
+    firstStage: firstDiscrepancyStage(holdingNo, admin.role, purpose),
+    purpose,
   });
+  if (purpose === "survey") await markWorklistSurveyed(holdingNo, admin);
+  return created;
 }
 
 export async function listDiscrepancyRequests(status?: PropertyDiscrepancyStatus, myStageOnly?: AdminRole) {
@@ -260,6 +295,12 @@ export async function approveDiscrepancyAtCurrentStage(
       ? { ...editedInput, taxPaidTillYear: surveyed.taxPaidTillYear, receiptRefused: surveyed.receiptRefused }
       : editedInput;
 
+  // A worklist survey's floors are the surveyor's alone: the Tax Daroga corrects the overall details, never the floors.
+  if (request.purpose === "survey" && editedData) {
+    const surveyed = request.proposed_data as PropertySaveInput;
+    editedData.floors = surveyed.floors;
+    editedData.floorChange = surveyed.floorChange;
+  }
   const dataForwarded = editedData ?? request.proposed_data;
   const decision = editedData ? "edited_and_forwarded" : "approved";
 
@@ -275,10 +316,10 @@ export async function approveDiscrepancyAtCurrentStage(
     dataForwarded,
   );
 
-  const atFinalStage = stage === finalStageFor(request.holding_no);
+  const atFinalStage = stage === finalStageFor(request.holding_no, request.purpose);
 
   if (!atFinalStage) {
-    const next = nextPropertyDiscrepancyStage(stage, request.holding_no);
+    const next = nextPropertyDiscrepancyStage(stage, request.holding_no, request.purpose);
     if (!next) {
       throw ApiError.badRequest("This request has no further stage to advance to - please contact support.");
     }
@@ -303,6 +344,17 @@ export async function approveDiscrepancyAtCurrentStage(
     : await propertyDiscrepancyRepository.finalize(id, request.current_stage, "approved");
   if (!finalized) {
     throw ApiError.badRequest("This request was already finalized by someone else, but the change was applied.");
+  }
+
+  // A worklist survey approved: the holding leaves the worklist (and a holding blocked for missing area / floors is
+  // released). If its details are somehow still incomplete it goes back to be surveyed.
+  if (request.purpose === "survey") {
+    await propertyRepository.releaseResurveyIfComplete(request.holding_no);
+    await pool.query(
+      `UPDATE properties SET survey_status = CASE WHEN resurvey_required THEN 'to_be_surveyed' ELSE NULL END
+        WHERE holding_no = $1 AND survey_status IS NOT NULL`,
+      [request.holding_no],
+    );
   }
 
   // A house found in the MUNG-MIG- data and now fully verified becomes a
@@ -351,6 +403,9 @@ export async function rejectDiscrepancyAtCurrentStage(
   if (!finalized) {
     throw ApiError.badRequest("This request was already reviewed by someone else.");
   }
+  // A rejected worklist survey: the holding is back on the worklist, to be surveyed again.
+  if (request.purpose === "survey")
+    await pool.query(`UPDATE properties SET survey_status = 'to_be_surveyed' WHERE holding_no = $1 AND survey_status IS NOT NULL`, [request.holding_no]);
   return finalized;
 }
 
@@ -468,7 +523,7 @@ export async function resubmitDiscrepancyAfterRevert(
     previousReceiptPhotoPath,
     aadhaarPhotoPath,
     ownerPhotoPath,
-    firstStage: firstDiscrepancyStage(request.holding_no, admin.role),
+    firstStage: firstDiscrepancyStage(request.holding_no, admin.role, request.purpose),
   });
   if (!resubmitted) throw ApiError.badRequest("This request is no longer awaiting correction.");
 

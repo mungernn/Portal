@@ -566,19 +566,29 @@ export async function requestCancellation(
 export interface PropertySurveyListEntry {
   holding_no: string;
   owner_name: string;
-  address: string;
+  address: string | null;
   ward: string | null;
   old_holding_no: string | null;
   survey_status: "to_be_surveyed" | "surveyed";
   resurvey_required?: boolean;
   resurvey_reason?: string | null;
-  surveyor_name: string | null;
-  surveyor_id_number: string | null;
-  survey_date: string | null;
+  /** The ward's Tax Surveyor, to whom the holding is given automatically. */
+  assigned_surveyor: string | null;
+  assigned_surveyor_code: string | null;
+  assigned_surveyor_username: string | null;
+  /** new | sent_back (by the Tax Daroga) | visited_earlier (old "record survey" step; details still to enter) | with_tax_daroga */
+  state: "new" | "sent_back" | "visited_earlier" | "with_tax_daroga";
+  request_id: number | null;
+  revert_comment: string | null;
+  reverted_by: string | null;
+  surveyed_by: string | null;
+  surveyed_at: string | null;
 }
 
-/** `token`: an admin's token (Tax Daroga / City Manager / Commissioner); the operator's by default. */
-export async function fetchPropertySurveyList(status: "to_be_surveyed" | "surveyed", adminToken?: string | null): Promise<PropertySurveyListEntry[]> {
+export type SurveyWorklistTab = "to_survey" | "with_tax_daroga";
+
+/** `token`: an admin's token (Tax Surveyor / Tax Daroga / City Manager / Commissioner); the operator's by default. */
+export async function fetchPropertySurveyList(status: SurveyWorklistTab, adminToken?: string | null): Promise<PropertySurveyListEntry[]> {
   const token = adminToken ?? getOperatorToken();
   if (!token) throw new Error("Not logged in - please log in again.");
   const res = await fetch(`${API_BASE_URL}/properties/survey-list?status=${status}`, {
@@ -587,6 +597,15 @@ export async function fetchPropertySurveyList(status: "to_be_surveyed" | "survey
   if (!res.ok) throw new Error("Could not load the survey list.");
   const data: { properties: PropertySurveyListEntry[] } = await res.json();
   return data.properties;
+}
+
+/** Pending counts (scoped to the officer's wards) for the dashboard button. */
+export async function fetchPropertySurveyCounts(adminToken?: string | null): Promise<{ toSurvey: number; sentBack: number; withTaxDaroga: number }> {
+  const token = adminToken ?? getOperatorToken();
+  if (!token) throw new Error("Not logged in - please log in again.");
+  const res = await fetch(`${API_BASE_URL}/properties/survey-list/counts`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) throw new Error("Could not load the survey counts.");
+  return res.json();
 }
 
 export async function recordPropertySurvey(

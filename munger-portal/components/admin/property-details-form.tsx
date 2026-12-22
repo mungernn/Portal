@@ -242,6 +242,7 @@ export function AdminPropertyDetailsForm({
   premisesPhoto,
   onPremisesPhoto,
   taxPaidTill,
+  floorsLocked,
 }: {
   form: AdminPropertyFormState;
   onChange: (next: AdminPropertyFormState) => void;
@@ -255,6 +256,8 @@ export function AdminPropertyDetailsForm({
   /** Surveys: the year tax was paid till as on record is shown; it can be chosen only when the record has none (or, on
    *  an old holding survey, from the old receipt). */
   taxPaidTill?: { recorded: string | null; editable: boolean; hint?: string };
+  /** The floors are shown but cannot be changed (a worklist survey's floors are the surveyor's; the Tax Daroga corrects the rest). */
+  floorsLocked?: boolean;
 }) {
   function updateField<K extends keyof AdminPropertyFormState>(key: K, value: AdminPropertyFormState[K]) {
     onChange({ ...form, [key]: value });
@@ -459,16 +462,20 @@ export function AdminPropertyDetailsForm({
       <div>
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-sm font-semibold text-slate-800">Floors</h3>
-          <button
-            type="button"
-            onClick={addFloor}
-            className="inline-flex items-center gap-1 text-xs font-semibold text-nnm-blue hover:underline"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add floor
-          </button>
+          {floorsLocked ? (
+            <span className="text-xs text-slate-500">Entered by the surveyor - cannot be changed here</span>
+          ) : (
+            <button
+              type="button"
+              onClick={addFloor}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-nnm-blue hover:underline"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add floor
+            </button>
+          )}
         </div>
-        <div className="space-y-3">
+        <fieldset disabled={floorsLocked} className={`space-y-3 ${floorsLocked ? "opacity-70" : ""}`}>
           {form.floors.map((floor, i) => (
             <FloorRow
               key={floor.key}
@@ -476,12 +483,12 @@ export function AdminPropertyDetailsForm({
               usageTypes={usageTypes}
               onChange={(next) => updateFloor(i, next)}
               onRemove={() => removeFloor(i)}
-              removable={form.floors.length > 1}
+              removable={!floorsLocked && form.floors.length > 1}
             />
           ))}
-        </div>
+        </fieldset>
       </div>
-      {originalFloors && (
+      {originalFloors && !floorsLocked && (
         <FloorChangeBox
           original={originalFloors}
           current={form.floors}

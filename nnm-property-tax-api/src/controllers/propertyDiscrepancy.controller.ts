@@ -38,6 +38,8 @@ const gpsAndPhotoFields = {
 const reportDiscrepancySchema = z.object({
   discrepancyNotes: z.string().trim().min(1, "Describe what you found that doesn't match the records."),
   proposedData: propertySaveSchema,
+  /** 'survey' = a Property Survey Worklist survey by the ward's Tax Surveyor (goes to the Tax Daroga alone). */
+  purpose: z.enum(["discrepancy", "survey"]).optional(),
   ...gpsAndPhotoFields,
 });
 
@@ -58,9 +60,11 @@ export const postReportPropertyDiscrepancy = asyncHandler(async (req: Request, r
   // Old (MUNG-MIG-) holdings opened from an old record: the Tax Surveyor, Tax Daroga and Commissioner may enter the
   // details too. Every other discrepancy report comes from a Tax Collector.
   const oldHolding = String(req.params.holdingNo ?? "").toUpperCase().startsWith("MUNG-MIG-");
-  const allowed = oldHolding ? ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"] : ["tax_collector"];
+  const purpose = bodyParsed.data.purpose ?? "discrepancy";
+  // A worklist survey: the ward's Tax Surveyor (checked in the service).
+  const allowed = purpose === "survey" ? ["tax_surveyor"] : oldHolding ? ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"] : ["tax_collector"];
   if (!req.admin || !allowed.includes(req.admin.role))
-    throw new ApiError(403, oldHolding ? "Not allowed to enter this holding's details." : "Only a Tax Collector can report a property discrepancy.");
+    throw new ApiError(403, purpose === "survey" ? "Only the ward's Tax Surveyor can survey a worklist holding." : oldHolding ? "Not allowed to enter this holding's details." : "Only a Tax Collector can report a property discrepancy.");
 
   const request = await reportPropertyDiscrepancy(paramsParsed.data.holdingNo, req.admin, bodyParsed.data.discrepancyNotes, bodyParsed.data.proposedData, {
     gpsLat: bodyParsed.data.gpsLat ?? null,
@@ -73,7 +77,7 @@ export const postReportPropertyDiscrepancy = asyncHandler(async (req: Request, r
     aadhaarPhotoMimeType: bodyParsed.data.aadhaarPhotoMimeType,
     ownerPhotoBase64Data: bodyParsed.data.ownerPhotoBase64Data,
     ownerPhotoMimeType: bodyParsed.data.ownerPhotoMimeType,
-  });
+  }, purpose);
   res.status(200).json({ request });
 });
 

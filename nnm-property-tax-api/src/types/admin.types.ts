@@ -147,18 +147,26 @@ export const PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER: AdminRole[] = [
 export const OLD_HOLDING_ENTRY_STAGE_ORDER: AdminRole[] = ["tax_daroga", "city_manager"];
 
 /** The desk a new or corrected (resubmitted) request starts at. */
-export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string | null): AdminRole {
+/** What a details entry is for: a discrepancy / old-holding entry, or a Property Survey Worklist survey (migration 225). */
+export type DiscrepancyPurpose = "discrepancy" | "survey";
+
+/** The chain of a Property Survey Worklist survey: the Tax Daroga checks, corrects the overall details and approves. */
+export const SURVEY_WORKLIST_STAGE_ORDER: AdminRole[] = ["tax_daroga"];
+
+export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string | null, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole {
+  if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER[0]!;
   if (holdingNo.startsWith("MUNG-MIG")) return reporterRole === "tax_daroga" ? "city_manager" : "tax_daroga";
   return PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0]!;
 }
 
-/** The chain a discrepancy request walks - by its holding (old MUNG-MIG- holdings end with the Commissioner). */
-export function discrepancyStagesFor(holdingNo: string): AdminRole[] {
+/** The chain a details entry walks - a worklist survey ends with the Tax Daroga; old MUNG-MIG- holdings with the City Manager. */
+export function discrepancyStagesFor(holdingNo: string, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole[] {
+  if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER;
   return holdingNo.startsWith("MUNG-MIG") ? OLD_HOLDING_ENTRY_STAGE_ORDER : PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER;
 }
 
-export function nextPropertyDiscrepancyStage(stage: AdminRole, holdingNo = ""): AdminRole | null {
-  const order = discrepancyStagesFor(holdingNo);
+export function nextPropertyDiscrepancyStage(stage: AdminRole, holdingNo = "", purpose: DiscrepancyPurpose = "discrepancy"): AdminRole | null {
+  const order = discrepancyStagesFor(holdingNo, purpose);
   const idx = order.indexOf(stage);
   return idx >= 0 && idx < order.length - 1 ? order[idx + 1]! : null;
 }

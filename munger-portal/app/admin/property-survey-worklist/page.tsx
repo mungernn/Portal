@@ -8,7 +8,7 @@ import { PropertySurveyWorklist } from "@/components/property-survey-worklist";
 
 const ROLES = ["tax_surveyor", "tax_daroga", "city_manager", "commissioner"];
 
-/** The operator's Property Survey Worklist, for the Tax Daroga, City Manager and Commissioner. */
+/** The Property Survey Worklist for the Tax Surveyor (his wards), Tax Daroga, City Manager and Commissioner. */
 export default function AdminPropertySurveyWorklistPage() {
   const admin = useAdminGuard();
 
@@ -20,7 +20,7 @@ export default function AdminPropertySurveyWorklistPage() {
     <div className="min-h-screen bg-slate-50">
       <AdminHeader admin={admin} />
       {ROLES.includes(admin.role) ? (
-        <PropertySurveyWorklist adminToken={getAdminToken()} />
+        <PropertySurveyWorklist adminToken={getAdminToken()} viewer={{ role: admin.role, username: admin.username }} />
       ) : (
         <main className="mx-auto max-w-2xl px-6 py-10">
           <div role="alert" className="flex items-center gap-2 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">

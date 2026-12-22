@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { getPropertyByHoldingNo, postPropertyLookup, postRecordPropertySurvey, getPropertySurveyList } from "../controllers/property.controller";
+import { getPropertyByHoldingNo, postPropertyLookup, postRecordPropertySurvey, getPropertySurveyList, getPropertySurveyCounts } from "../controllers/property.controller";
 import { listPendingOperatorEntryHandler, submitOperatorEntryHandler } from "../controllers/migratedHoldingSurvey.controller";
 import { postFlagForResurvey, listResurveyFlagsForHoldingHandler } from "../controllers/propertyResurveyFlag.controller";
 import { postReportPropertyDiscrepancy } from "../controllers/propertyDiscrepancy.controller";
@@ -43,6 +43,7 @@ propertyRouter.get("/next-holding-no", requireOperator, previewNextHoldingNo);
 
 // GET /api/v1/properties/survey-list?status=to_be_surveyed|surveyed -
 // same ordering reason as next-holding-no above.
+propertyRouter.get("/survey-list/counts", requireOperatorOrAdmin, getPropertySurveyCounts);
 propertyRouter.get("/survey-list", requireOperatorOrAdmin, getPropertySurveyList);
 
 // GET /api/v1/properties/migrated-holdings/pending-entry - the

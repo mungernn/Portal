@@ -59,7 +59,7 @@ function ReportPropertyDiscrepancyContent() {
   const [capture, setCapture] = useState<CaptureState>(blankCaptureState());
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<false | "old" | "report">(false);
+  const [success, setSuccess] = useState<false | "old" | "report" | "survey">(false);
   const [migOpen, setMigOpen] = useState(false);
   const [migQuery, setMigQuery] = useState("");
   const [migWard, setMigWard] = useState("");
@@ -68,6 +68,8 @@ function ReportPropertyDiscrepancyContent() {
   const [migResults, setMigResults] = useState<MigHoldingHit[] | null>(null);
   // An old-record (MUNG-MIG-) holding: this is its survey entry, which also needs the Commissioner's approval.
   const isOld = found && holdingNo.trim().toUpperCase().startsWith("MUNG-MIG");
+  // Opened from the Property Survey Worklist: the ward's Tax Surveyor surveys the holding; it goes to the Tax Daroga.
+  const surveyWork = searchParams.get("purpose") === "survey" && admin?.role === "tax_surveyor";
   const photoNeeds = discrepancyPhotoNeeds(originalForm, form);
   // Saved as it goes (photos + GPS on the spot, measurements later in the office); forwarded when complete.
   const survey = useSurveyDraft("discrepancy");
@@ -84,7 +86,7 @@ function ReportPropertyDiscrepancyContent() {
 
   async function runSearch(value: string) {
     if (!value.trim()) return;
-    if (admin && admin.role !== "tax_collector" && !value.trim().toUpperCase().startsWith("MUNG-MIG-")) {
+    if (admin && admin.role !== "tax_collector" && !value.trim().toUpperCase().startsWith("MUNG-MIG-") && !surveyWork) {
       setSearchError("Only old (MUNG-MIG-) holdings can be surveyed from your login here - other holdings are surveyed by the Tax Collector.");
       return;
     }
@@ -189,7 +191,7 @@ function ReportPropertyDiscrepancyContent() {
   /** Everything still missing before the survey can be forwarded. */
   function surveyProblems(): string[] {
     const p: string[] = [];
-    if (!discrepancyNotes.trim()) p.push(isOld ? "Survey remarks" : "What doesn't match the records");
+    if (!discrepancyNotes.trim()) p.push(isOld || surveyWork ? "Survey remarks" : "What doesn't match the records");
     p.push(...basicSurveyProblems(form));
     if (!form.aadhaarNumber.trim() && !form.ownerDeceased && !form.aadhaarRefused) {
       p.push("Aadhaar number (or tick that the owner has died / does not agree to give it)");
@@ -215,7 +217,7 @@ function ReportPropertyDiscrepancyContent() {
     }
     if (!discrepancyNotes.trim()) {
       setSubmitError(
-        isOld ? "Write your survey remarks - what you found at the house." : "Describe what you found that doesn't match the records.",
+        isOld || surveyWork ? "Write your survey remarks - what you found at the house." : "Describe what you found that doesn't match the records.",
       );
       return;
     }
@@ -248,6 +250,7 @@ function ReportPropertyDiscrepancyContent() {
         capture.ownerFile ? fileToBase64(capture.ownerFile) : undefined,
       ]);
       await reportPropertyDiscrepancy(holdingNo.trim(), {
+        purpose: surveyWork ? "survey" : undefined,
         discrepancyNotes: discrepancyNotes.trim(),
         proposedData: propertyFormToPayload(form),
         gpsLat: capture.gpsLat,
@@ -263,7 +266,7 @@ function ReportPropertyDiscrepancyContent() {
       });
       await survey.markForwarded();
       setListKey((k) => k + 1);
-      setSuccess(isOld ? "old" : "report");
+      setSuccess(surveyWork ? "survey" : isOld ? "old" : "report");
       setFound(false);
       setHoldingNo("");
       setDiscrepancyNotes("");
@@ -302,10 +305,18 @@ function ReportPropertyDiscrepancyContent() {
       <main className="mx-auto max-w-3xl px-6 py-10">
         <h1 className="mb-1 flex items-center gap-2 text-2xl font-semibold text-slate-900">
           <AlertTriangle className="h-6 w-6" />
-          {isOld ? "Old Holding Survey Entry" : "Report Property Discrepancy"}
+          {surveyWork ? "Property Survey" : isOld ? "Old Holding Survey Entry" : "Report Property Discrepancy"}
         </h1>
         <p className="mb-6 text-sm text-slate-500">
-          {isOld ? (
+          {surveyWork ? (
+            <>
+              Survey this worklist holding: enter the full details as you found them, with every floor measured. It goes to the Tax
+              Daroga, who can correct the overall details and approves it.{" "}
+              <Link href="/admin/property-survey-worklist" className="font-semibold text-nnm-blue underline">
+                Back to the Property Survey Worklist
+              </Link>
+            </>
+          ) : isOld ? (
             <>
               Enter the full details of this old-record holding as you found it. It goes to the Tax Surveyor of the ward, Tax Daroga, City
               Manager, DMC and Commissioner.{" "}
@@ -327,7 +338,14 @@ function ReportPropertyDiscrepancyContent() {
             className="mb-5 flex items-center gap-2 rounded-md border border-green-200 bg-green-50 p-4 text-sm text-green-800"
           >
             <CheckCircle2 className="h-4 w-4 shrink-0" />
-            {success === "old" ? (
+            {success === "survey" ? (
+              <>
+                Survey submitted - it is now with the Tax Daroga.{" "}
+                <Link href="/admin/property-survey-worklist" className="font-semibold underline">
+                  Back to the Property Survey Worklist
+                </Link>
+              </>
+            ) : success === "old" ? (
               <>
                 Old holding entry submitted. It goes to the Tax Surveyor of the ward, then the Tax Daroga, City Manager, DMC and
                 Commissioner.{" "}
@@ -373,6 +391,7 @@ function ReportPropertyDiscrepancyContent() {
           </button>
         </div>
 
+        {!surveyWork && (
         <div className="mb-6 rounded-xl border border-slate-200 bg-white p-4">
           <button type="button" onClick={() => setMigOpen((v) => !v)} className="text-sm font-semibold text-nnm-blue hover:underline">
             {migOpen ? "Hide" : "House not found by holding number? Find it in the MUNG-MIG data"}
@@ -456,6 +475,7 @@ function ReportPropertyDiscrepancyContent() {
             </div>
           )}
         </div>
+        )}
 
         {searchError && (
           <div role="alert" className="mb-5 flex items-center gap-2 rounded-md border border-red-200 bg-red-50 p-4 text-sm text-red-700">
@@ -475,7 +495,7 @@ function ReportPropertyDiscrepancyContent() {
                   : "Correct the fields below to match what you actually found."}
               </p>
               <label className="mb-1 block text-xs font-medium text-slate-600">
-                {isOld ? "Survey remarks (required)" : "What doesn't match? (required)"}
+                {isOld || surveyWork ? "Survey remarks (required)" : "What doesn't match? (required)"}
               </label>
               <textarea
                 value={discrepancyNotes}
