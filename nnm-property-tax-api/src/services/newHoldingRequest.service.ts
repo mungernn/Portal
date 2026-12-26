@@ -79,6 +79,8 @@ export interface NewHoldingRequestRow {
   khata_no: string | null;
   khesra_no: string | null;
   survey_sheet_no: string | null;
+  /** The holding as the Tax Surveyor found it (migration 227); preferred over the applicant's entry. */
+  surveyed_details?: Partial<SurveyedDetails> | null;
   survey_ward: string | null;
   plot_area_sqft: string;
   road_type: "PMR" | "MR" | "OR";
@@ -831,14 +833,53 @@ export async function assignRequest(id: string, input: { registerOldHoldingNo: s
   });
 }
 
-/** Tax Surveyor: field report -> back to the Tax Daroga. */
-export async function submitFieldReport(id: string, report: FieldReportInput, viewer: Viewer) {
+/** The holding as the Tax Surveyor found it on site (migration 227). */
+export interface SurveyedDetails {
+  ward: string;
+  address: string;
+  plotAreaSqft: number;
+  roadType: "PMR" | "MR" | "OR";
+  constructionYear: string;
+  floors: FloorInput[];
+}
+
+/**
+ * The details the holding is made from: the Tax Daroga's corrections, else the Tax Surveyor's report, else the
+ * applicant's entry (Dec 2026 - the surveyor's report is preferred over the applicant's entry).
+ */
+function holdingDetails(row: NewHoldingRequestRow, v: Partial<VerifiedDetails>) {
+  const sv = (row.surveyed_details ?? {}) as Partial<SurveyedDetails>;
+  return {
+    ward: normalizeWard(v.ward ?? sv.ward ?? row.ward),
+    address: (v.address ?? sv.address ?? row.address).trim(),
+    plotAreaSqft: v.plotAreaSqft ?? sv.plotAreaSqft ?? Number(row.plot_area_sqft),
+    roadType: v.roadType ?? sv.roadType ?? row.road_type,
+    constructionYear: v.constructionYear ?? sv.constructionYear ?? row.construction_year,
+    floors: v.floors ?? sv.floors ?? row.floors,
+  };
+}
+
+/** Tax Surveyor: field report, with the holding's details as found on site -> back to the Tax Daroga. */
+export async function submitFieldReport(id: string, report: FieldReportInput, viewer: Viewer, surveyed?: SurveyedDetails) {
   requireRole(viewer, "tax_surveyor");
   const row = await staffRow(id, viewer);
   if (row.status !== "at_surveyor") throw ApiError.badRequest("This request is not waiting for a field report.");
+  if (!surveyed) throw ApiError.badRequest("Enter the holding's details as found on site - plot area, road, year of construction and every floor.");
+  checkPropertyInput(surveyed);
+  const details: SurveyedDetails = { ...surveyed, ward: normalizeWard(surveyed.ward), address: surveyed.address.trim() };
   await saveFieldReport("new_holding", id, report, { username: viewer.username, displayName: viewer.displayName });
-  await move(id, ["at_surveyor"], "daroga_review");
+  await move(id, ["at_surveyor"], "daroga_review", { surveyed_details: JSON.stringify(details) });
+  // What the surveyor found differently from the applicant's entry, for the trail.
+  const differs = [
+    normalizeWard(row.ward) !== details.ward && "ward",
+    row.address.trim() !== details.address && "address",
+    Number(row.plot_area_sqft) !== details.plotAreaSqft && "plot area",
+    row.road_type !== details.roadType && "road",
+    row.construction_year !== details.constructionYear && "year of construction",
+    floorsKey(row.floors) !== floorsKey(details.floors) && "floors",
+  ].filter(Boolean);
   await recordEvent(id, "field_report", viewer.displayName, viewer.role, `${report.siteMatches ? "Site matches the request." : "Site does NOT match the request."} ${report.remarks.trim()}`.slice(0, 500), {
+    surveyedDifferentFromApplicant: differs,
     visitedOn: report.visitedOn,
     measuredPlotAreaSqft: report.measuredPlotAreaSqft ?? null,
     measuredBuiltupSqft: report.measuredBuiltupSqft ?? null,
@@ -862,12 +903,9 @@ export async function darogaForward(id: string, input: VerifiedDetails & { remar
   const row = await staffRow(id, viewer);
   if (row.status !== "daroga_review") throw ApiError.badRequest("This request is not waiting for the Tax Daroga's comments.");
   const { remarks, ...details } = input;
-  checkPropertyInput({
-    plotAreaSqft: details.plotAreaSqft ?? Number(row.plot_area_sqft),
-    constructionYear: details.constructionYear ?? row.construction_year,
-    floors: details.floors ?? row.floors,
-  });
-  const ward = normalizeWard(details.ward ?? row.ward);
+  const h = holdingDetails(row, details);
+  checkPropertyInput(h);
+  const ward = h.ward;
   if (row.register_old_holding_no) await assertRegisterNoFree(row.register_old_holding_no, ward);
   const verified = { ...details, ...(details.ward ? { ward } : {}) };
   await move(id, ["daroga_review"], "at_dmc", { verified_details: JSON.stringify(verified) });
@@ -927,14 +965,15 @@ export async function approveAndCreate(id: string, remarks: string | null, viewe
   const row = await move(id, [from], "created", { handled_by: viewer.displayName, handled_at: new Date() });
   try {
     const v = (row.verified_details ?? {}) as Partial<VerifiedDetails>;
-    const ward = normalizeWard(v.ward ?? row.ward);
+    const h = holdingDetails(row, v);
+    const ward = h.ward;
     const oldNo = row.register_old_holding_no;
     if (!oldNo) throw ApiError.badRequest("No old holding number was given from the demand register.");
     if (!v.solidWasteChargeType) throw ApiError.badRequest("The Tax Daroga has not set the solid waste user charge type.");
     await assertRegisterNoFree(oldNo, ward);
-    const floors = v.floors ?? row.floors;
-    const plot = v.plotAreaSqft ?? Number(row.plot_area_sqft);
-    const constructionYear = v.constructionYear ?? row.construction_year;
+    const floors = h.floors;
+    const plot = h.plotAreaSqft;
+    const constructionYear = h.constructionYear;
     checkPropertyInput({ plotAreaSqft: plot, constructionYear, floors });
     const result = await saveNewEntryProperty(
       {
@@ -949,11 +988,11 @@ export async function approveAndCreate(id: string, remarks: string | null, viewe
         relationName: row.relation_name,
         mobileNo: row.owner_mobile,
         areaSqft: plot,
-        address: (v.address ?? row.address).trim(),
+        address: h.address,
         ward,
         pincode: row.pincode,
         assessmentYear: currentFy(),
-        roadType: v.roadType ?? row.road_type,
+        roadType: h.roadType,
         rainWaterHarvesting: row.rain_water_harvesting,
         solidWasteChargeType: v.solidWasteChargeType,
         isSlum: !!v.isSlum,

@@ -5,7 +5,7 @@ import { photoOrDocumentExt } from "../utils/uploadLimits";
 import { propertyRepository } from "../repositories/property.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
 import { PERIOD_OF_ASSESSMENT_BUCKETS, PERIOD_TAX_RATES } from "../constants/taxRates";
-import { computeStageYears } from "./computeStageYears.service";
+import { normaliseRanges, periodSpan, rangeStage } from "./pre2011Ranges.service";
 import { basisOf, stageForYear, yearTax } from "./arrears.service";
 import type { AdminTokenPayload } from "../types/admin.types";
 import type { PropertyRow, TaxHistoryStageRow } from "../types/property.types";
@@ -27,6 +27,14 @@ const PRE_2011_PERIODS = Object.keys(PERIOD_OF_ASSESSMENT_BUCKETS).filter((p) =>
 });
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** Consecutive years of a period charged at the same figure on record. */
+export interface CorrectionSegment {
+  fromYear: number;
+  toYear: number;
+  arv: number | null;
+  annualTax: number | null;
+}
+
 export interface CorrectionPeriod {
   period: string;
   ratePercent: number;
@@ -34,38 +42,57 @@ export interface CorrectionPeriod {
   startYear: number;
   closingYear: number;
   years: number;
-  /** On record now (null = nothing on record for the period). */
+  /** What is on record now, in parts where the ARV changed within the period (arv null = nothing on record). */
+  segments: CorrectionSegment[];
+  /** Kept for a whole-period view: the figure on record when it is the same for every year of the period. */
   currentArv: number | null;
   currentAnnualTax: number | null;
   /** Years of the period still unpaid (after the tax-paid-till year). */
   pendingYears: number;
+  /** Each unpaid year (start year). */
+  pendingYearList: number[];
 }
 
-/** The holding's pre-2011 periods with the ARV and tax on record now. */
+/** The figure on record for one year: [ARV, yearly tax], nulls when nothing is on record. */
+function onRecord(property: PropertyRow, stages: TaxHistoryStageRow[], y: number): [number | null, number | null] {
+  const st = stageForYear(stages, y, basisOf(property));
+  return st ? [r2(Number(st.arv_in_period)), r2(yearTax(property, st, y))] : [null, null];
+}
+
+/** The holding's pre-2011 periods with the ARV and tax on record now, part by part. */
 function periodsFor(property: PropertyRow, stages: TaxHistoryStageRow[]): CorrectionPeriod[] {
   const creation = parseYearStartOrNull(property.holding_creation_year);
   const paidTill = parseYearStartOrNull(property.tax_paid_till_year);
   const out: CorrectionPeriod[] = [];
   for (const period of PRE_2011_PERIODS) {
-    let st;
+    let span;
     try {
-      st = computeStageYears(period, 1, creation);
+      span = periodSpan(period, creation);
     } catch {
       continue; // the holding did not exist in this period
     }
-    const stage = stageForYear(stages, st.startYearUsed, basisOf(property));
-    const pending = Array.from({ length: st.yearsCount }, (_, i) => st.startYearUsed + i).filter(
+    const segments: CorrectionSegment[] = [];
+    for (let y = span.from; y <= span.to; y++) {
+      const [arv, tax] = onRecord(property, stages, y);
+      const last = segments[segments.length - 1];
+      if (last && last.arv === arv && last.annualTax === tax) last.toYear = y;
+      else segments.push({ fromYear: y, toYear: y, arv, annualTax: tax });
+    }
+    const pendingYearList = Array.from({ length: span.to - span.from + 1 }, (_, i) => span.from + i).filter(
       (y) => paidTill === null || y > paidTill,
-    ).length;
+    );
+    const uniform = segments.length === 1 ? segments[0]! : null;
     out.push({
       period,
       ratePercent: (PERIOD_TAX_RATES[period] ?? 0) * 100,
-      startYear: st.startYearUsed,
-      closingYear: st.closingYear,
-      years: st.yearsCount,
-      currentArv: stage ? r2(Number(stage.arv_in_period)) : null,
-      currentAnnualTax: stage ? r2(yearTax(property, stage, st.startYearUsed)) : null,
-      pendingYears: pending,
+      startYear: span.from,
+      closingYear: span.to,
+      years: span.to - span.from + 1,
+      segments,
+      currentArv: uniform?.arv ?? null,
+      currentAnnualTax: uniform?.annualTax ?? null,
+      pendingYears: pendingYearList.length,
+      pendingYearList,
     });
   }
   return out;
@@ -118,7 +145,7 @@ export async function submitCorrection(
   admin: AdminTokenPayload,
   holdingNo: string,
   input: {
-    lines: { period: string; newArv: number }[];
+    lines: { period: string; newArv: number; fromYear?: number | null; toYear?: number | null }[];
     basis: string;
     officeOrderNo: string;
     officeOrderDate: string;
@@ -130,32 +157,45 @@ export async function submitCorrection(
   const stages = await propertyRepository.findTaxHistoryByHoldingNo(property.holding_no);
   const periods = periodsFor(property, stages);
   if (!input.lines.length) throw ApiError.badRequest("Enter the corrected ARV for at least one period.");
-  const seen = new Set<string>();
   const creation = parseYearStartOrNull(property.holding_creation_year);
-  const lines = input.lines.map((l) => {
-    const p = periods.find((x) => x.period === l.period);
-    if (!p) throw ApiError.badRequest(`"${l.period}" is not a pre-2011 period of this holding.`);
-    if (seen.has(l.period)) throw ApiError.badRequest(`"${l.period}" is entered twice.`);
-    seen.add(l.period);
-    if (!(l.newArv > 0)) throw ApiError.badRequest(`Enter the corrected ARV for ${l.period}.`);
-    if (p.currentArv !== null && Math.abs(p.currentArv - l.newArv) < 0.005)
-      throw ApiError.badRequest(`The ARV for ${l.period} is the same as on record.`);
-    const st = computeStageYears(l.period, l.newArv, creation);
+  for (const l of input.lines)
+    if (!periods.some((x) => x.period === l.period)) throw ApiError.badRequest(`"${l.period}" is not a pre-2011 period of this holding.`);
+  // A line can cover a part of the period (the ARV changed within it); parts of a period must not overlap.
+  const ranges = normaliseRanges(
+    input.lines.map((l) => ({ period: l.period, arv: l.newArv, fromYear: l.fromYear, toYear: l.toYear })),
+    creation,
+  );
+  const lines = ranges.map((r) => {
+    const p = periods.find((x) => x.period === r.period)!;
+    const st = rangeStage(r, creation);
     const newAnnualTax = r2(st.annualTaxAmount);
+    const years = Array.from({ length: r.toYear - r.fromYear + 1 }, (_, i) => r.fromYear + i);
+    const old = years.map((y) => onRecord(property, stages, y));
+    const sameArv = old.every((o) => o[0] === old[0]![0]);
+    const sameTax = old.every((o) => o[1] === old[0]![1]);
+    if (sameArv && old[0]![0] !== null && Math.abs(old[0]![0] - r.arv) < 0.005)
+      throw ApiError.badRequest(`The ARV for ${st.periodOfAssessment} is the same as on record.`);
+    const pendingSet = new Set(p.pendingYearList);
+    const pending = years.filter((y) => pendingSet.has(y));
+    const oldTotal = old.every((o) => o[1] !== null) ? r2(old.reduce((s2, o) => s2 + (o[1] ?? 0), 0)) : null;
     return {
-      period: l.period,
-      oldArv: p.currentArv,
-      oldAnnualTax: p.currentAnnualTax,
-      newArv: r2(l.newArv),
+      period: r.period,
+      fromYear: r.fromYear,
+      toYear: r.toYear,
+      label: st.periodOfAssessment,
+      oldArv: sameArv ? old[0]![0] : null,
+      oldArvVaries: !sameArv,
+      oldAnnualTax: sameTax ? old[0]![1] : null,
+      newArv: r.arv,
       newRatePercent: p.ratePercent,
       newAnnualTax,
-      startYear: st.startYearUsed,
-      closingYear: st.closingYear,
-      years: st.yearsCount,
-      oldTotal: p.currentAnnualTax === null ? null : r2(p.currentAnnualTax * st.yearsCount),
-      newTotal: r2(newAnnualTax * st.yearsCount),
-      pendingYears: p.pendingYears,
-      pendingChange: r2((newAnnualTax - (p.currentAnnualTax ?? 0)) * p.pendingYears),
+      startYear: r.fromYear,
+      closingYear: r.toYear,
+      years: years.length,
+      oldTotal,
+      newTotal: r2(newAnnualTax * years.length),
+      pendingYears: pending.length,
+      pendingChange: r2(pending.reduce((s2, y) => s2 + newAnnualTax - (old[years.indexOf(y)]![1] ?? 0), 0)),
     };
   });
   const basis = input.basis.trim();
@@ -243,7 +283,7 @@ async function claim(
   if (!rows[0]) throw ApiError.badRequest("This correction is not waiting for approval (already decided?).");
   return rows[0] as {
     holding_no: string;
-    lines: { period: string; newArv: number }[];
+    lines: { period: string; newArv: number; fromYear?: number | null; toYear?: number | null }[];
     basis: string;
     office_order_no: string;
     office_order_date: Date;
@@ -262,8 +302,11 @@ export async function approveCorrection(admin: AdminTokenPayload, id: number, re
     const creation = parseYearStartOrNull(property.holding_creation_year);
     const orderDate = new Date(c.office_order_date).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" });
     const stageIds: string[] = [];
-    for (const line of c.lines) {
-      const st = computeStageYears(line.period, line.newArv, creation);
+    for (const line of normaliseRanges(
+      c.lines.map((l) => ({ period: l.period, arv: l.newArv, fromYear: l.fromYear, toYear: l.toYear })),
+      creation,
+    )) {
+      const st = rangeStage(line, creation);
       const { rows: ins } = await client.query<{ id: string }>(
         `INSERT INTO tax_history_stages (holding_no, period_of_assessment, start_year_used, closing_year, arv_in_period, tax_rate_in_period,
                                          annual_tax_amount, years_count, total_amount, override_reason, override_remarks, added_by, added_date, auto_generated)

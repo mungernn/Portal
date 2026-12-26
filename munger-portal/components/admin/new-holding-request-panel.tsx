@@ -91,6 +91,159 @@ function FloorsTable({ floors, constructionYear }: { floors: FloorInput[]; const
 }
 
 /** One request on the desk: details, documents, possible existing holdings, field report, audit trail, and the action for this login. */
+/** Ward, address, plot, road, year of construction and every floor - the holding as it will be made. */
+function HoldingDetailsEditor({
+  value,
+  onChange,
+  usageTypes,
+  title,
+  onCancel,
+  cancelLabel,
+}: {
+  value: Correction;
+  onChange: (c: Correction) => void;
+  usageTypes: string[];
+  title: string;
+  onCancel?: () => void;
+  cancelLabel?: string;
+}) {
+  return (
+    <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-700">{title}</span>
+        {onCancel && (
+          <button onClick={onCancel} className="text-xs text-slate-500 hover:underline">
+            {cancelLabel}
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <div>
+          <label className={lbl}>Ward</label>
+          <select value={value.ward} onChange={(e) => onChange({ ...value, ward: e.target.value })} className={inp}>
+            {WARDS.map((w) => (
+              <option key={w}>{w}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={lbl}>Plot area (sq ft)</label>
+          <input type="number" value={value.plotAreaSqft} onChange={(e) => onChange({ ...value, plotAreaSqft: e.target.value })} className={inp} />
+        </div>
+        <div>
+          <label className={lbl}>Road</label>
+          <select value={value.roadType} onChange={(e) => onChange({ ...value, roadType: e.target.value as Correction["roadType"] })} className={inp}>
+            {ROAD_TYPES.map((x) => (
+              <option key={x.value} value={x.value}>
+                {x.value}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={lbl}>Year of construction</label>
+          <select value={value.constructionYear} onChange={(e) => onChange({ ...value, constructionYear: e.target.value })} className={inp}>
+            {fyOptions(1950).map((y) => (
+              <option key={y}>{y}</option>
+            ))}
+          </select>
+        </div>
+        <div className="col-span-2 sm:col-span-4">
+          <label className={lbl}>Address</label>
+          <input value={value.address} onChange={(e) => onChange({ ...value, address: e.target.value })} maxLength={500} className={inp} />
+        </div>
+      </div>
+      {value.floors.map((f) => {
+        const set = (patch: Partial<Correction["floors"][number]>) => onChange({ ...value, floors: value.floors.map((x) => (x.key === f.key ? { ...x, ...patch } : x)) });
+        return (
+          <div key={f.key} className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 sm:grid-cols-7">
+            <select value={f.floorLabel} onChange={(e) => set({ floorLabel: e.target.value })} className={inp}>
+              {FLOOR_LABELS.map((l) => (
+                <option key={l.value} value={l.value}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            <input type="number" value={f.buildupSqft} onChange={(e) => set({ buildupSqft: e.target.value })} placeholder="sq ft" className={inp} />
+            <select value={f.constType} onChange={(e) => set({ constType: e.target.value as FloorInput["constType"] })} className={inp}>
+              <option>RCC</option>
+              <option>Asbestos</option>
+              <option>Other</option>
+            </select>
+            <select value={f.usageType} onChange={(e) => set({ usageType: e.target.value })} className={`${inp} sm:col-span-2`}>
+              {usageTypes.map((u) => (
+                <option key={u}>{u}</option>
+              ))}
+            </select>
+            <select value={f.occupancy} onChange={(e) => set({ occupancy: e.target.value as FloorInput["occupancy"] })} className={inp}>
+              <option value="self">self</option>
+              <option value="rented">rented</option>
+            </select>
+            <div className="flex gap-1">
+              <select value={f.yearBuilt ?? ""} onChange={(e) => set({ yearBuilt: e.target.value || null })} className={inp}>
+                <option value="">Same</option>
+                {fyOptions(1950).map((y) => (
+                  <option key={y}>{y}</option>
+                ))}
+              </select>
+              {value.floors.length > 1 && (
+                <button onClick={() => onChange({ ...value, floors: value.floors.filter((x) => x.key !== f.key) })} className="text-red-500" aria-label="Remove floor">
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+      <button
+        onClick={() =>
+          onChange({
+            ...value,
+            floors: [
+              ...value.floors,
+              { floorLabel: nextFloorLabel(value.floors.map((x) => x.floorLabel)), buildupSqft: "", constType: "RCC", usageType: usageTypes[0] ?? "Residential", occupancy: "self", yearBuilt: null, key: Date.now() },
+            ],
+          })
+        }
+        className="inline-flex items-center gap-1 text-xs font-semibold text-nnm-blue"
+      >
+        <Plus className="h-3.5 w-3.5" /> Add a floor
+      </button>
+    </div>
+  );
+}
+
+/** A request's details (verified / surveyed / applicant's) in the editor's shape. */
+function toCorrection(src: { ward: string; address: string; plotAreaSqft: number | string; roadType: Correction["roadType"]; constructionYear: string; floors: FloorInput[] }): Correction {
+  return {
+    ward: src.ward,
+    address: src.address,
+    plotAreaSqft: String(Number(src.plotAreaSqft)),
+    roadType: src.roadType,
+    constructionYear: src.constructionYear,
+    floors: src.floors.map((f, i) => ({ ...f, buildupSqft: String(f.buildupSqft), key: i })),
+  };
+}
+
+/** The editor's details for sending. */
+function fromCorrection(c: Correction) {
+  return {
+    ward: c.ward,
+    address: c.address,
+    plotAreaSqft: Number(c.plotAreaSqft),
+    roadType: c.roadType,
+    constructionYear: c.constructionYear,
+    floors: c.floors.map((f) => ({
+      floorLabel: f.floorLabel,
+      constType: f.constType,
+      usageType: f.usageType,
+      occupancy: f.occupancy,
+      buildupSqft: Number(f.buildupSqft),
+      yearBuilt: f.yearBuilt || null,
+    })),
+  };
+}
+
 export function NewHoldingRequestPanel({
   requestId,
   role,
@@ -116,6 +269,8 @@ export function NewHoldingRequestPanel({
   const [swType, setSwType] = useState("");
   const [isSlum, setIsSlum] = useState(false);
   const [correct, setCorrect] = useState<Correction | null>(null);
+  // Tax Surveyor: the holding as found on site, started from the applicant's entry.
+  const [surveyed, setSurveyed] = useState<Correction | null>(null);
 
   function load() {
     fetchStaffRequest(requestId)
@@ -124,6 +279,12 @@ export function NewHoldingRequestPanel({
         const v = x.request.verified_details;
         setSwType((cur) => cur || v?.solidWasteChargeType || suggestSolidWaste(x.request.floors));
         if (v?.isSlum) setIsSlum(true);
+        const q = x.request;
+        setSurveyed(
+          (cur) =>
+            cur ??
+            toCorrection({ ward: q.ward, address: q.address, plotAreaSqft: q.plot_area_sqft, roadType: q.road_type, constructionYear: q.construction_year, floors: q.floors }),
+        );
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load the request."));
   }
@@ -133,6 +294,7 @@ export function NewHoldingRequestPanel({
   if (!d) return <Loader2 className="h-4 w-4 animate-spin text-slate-400" />;
   const r = d.request;
   const v = r.verified_details;
+  const sv = r.surveyed_details ?? null;
 
   async function run(fn: () => Promise<string>) {
     setBusy(true);
@@ -151,14 +313,17 @@ export function NewHoldingRequestPanel({
   }
 
   function startCorrecting() {
-    setCorrect({
-      ward: v?.ward ?? r.ward,
-      address: v?.address ?? r.address,
-      plotAreaSqft: String(Number(v?.plotAreaSqft ?? r.plot_area_sqft)),
-      roadType: v?.roadType ?? r.road_type,
-      constructionYear: v?.constructionYear ?? r.construction_year,
-      floors: (v?.floors ?? r.floors).map((f, i) => ({ ...f, buildupSqft: String(f.buildupSqft), key: i })),
-    });
+    // From the Tax Daroga's earlier corrections, else the Tax Surveyor's report, else the applicant's entry.
+    setCorrect(
+      toCorrection({
+        ward: v?.ward ?? sv?.ward ?? r.ward,
+        address: v?.address ?? sv?.address ?? r.address,
+        plotAreaSqft: v?.plotAreaSqft ?? sv?.plotAreaSqft ?? r.plot_area_sqft,
+        roadType: v?.roadType ?? sv?.roadType ?? r.road_type,
+        constructionYear: v?.constructionYear ?? sv?.constructionYear ?? r.construction_year,
+        floors: v?.floors ?? sv?.floors ?? r.floors,
+      }),
+    );
   }
 
   const row = (label: string, value: React.ReactNode) => (
@@ -273,12 +438,25 @@ export function NewHoldingRequestPanel({
     action = (
       <div>
         <FieldReportForm value={report} onChange={setReport} onError={setError} newHolding />
+        {surveyed && (
+          <div className="my-3">
+            <HoldingDetailsEditor
+              value={surveyed}
+              onChange={setSurveyed}
+              usageTypes={usageTypes}
+              title="Holding details as found on site - the holding is made from these. Started from the applicant's entry: correct whatever differs, floor by floor."
+            />
+          </div>
+        )}
         <button
           onClick={() => {
             const b = fieldReportBody(report, true);
             if (typeof b === "string") return setError(b);
+            if (!surveyed) return setError("Enter the holding's details as found on site.");
+            if (!(Number(surveyed.plotAreaSqft) > 0)) return setError("Enter the plot area as measured.");
+            if (surveyed.floors.some((f) => !(Number(f.buildupSqft) > 0))) return setError("Enter the built-up area of every floor.");
             run(async () => {
-              await submitFieldReport(r.id, b);
+              await submitFieldReport(r.id, { ...b, surveyedDetails: fromCorrection(surveyed) });
               setReport(blankFieldReport());
               return `${r.application_no}: field report submitted to the Tax Daroga.`;
             });
@@ -313,109 +491,17 @@ export function NewHoldingRequestPanel({
           </div>
           {!correct ? (
             <button onClick={startCorrecting} className="text-xs font-semibold text-nnm-blue hover:underline">
-              Correct the property details as found in the field verification
+              Correct the property details{sv ? " (starts from the Tax Surveyor's report)" : ""}
             </button>
           ) : (
-            <div className="space-y-2 rounded-md border border-slate-200 bg-white p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">Details as verified (used for the holding)</span>
-                <button onClick={() => setCorrect(null)} className="text-xs text-slate-500 hover:underline">
-                  Use the applicant&apos;s details
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div>
-                  <label className={lbl}>Ward</label>
-                  <select value={correct.ward} onChange={(e) => setCorrect({ ...correct, ward: e.target.value })} className={inp}>
-                    {WARDS.map((w) => (
-                      <option key={w}>{w}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={lbl}>Plot area (sq ft)</label>
-                  <input type="number" value={correct.plotAreaSqft} onChange={(e) => setCorrect({ ...correct, plotAreaSqft: e.target.value })} className={inp} />
-                </div>
-                <div>
-                  <label className={lbl}>Road</label>
-                  <select value={correct.roadType} onChange={(e) => setCorrect({ ...correct, roadType: e.target.value as Correction["roadType"] })} className={inp}>
-                    {ROAD_TYPES.map((x) => (
-                      <option key={x.value} value={x.value}>
-                        {x.value}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className={lbl}>Year of construction</label>
-                  <select value={correct.constructionYear} onChange={(e) => setCorrect({ ...correct, constructionYear: e.target.value })} className={inp}>
-                    {fyOptions(1950).map((y) => (
-                      <option key={y}>{y}</option>
-                    ))}
-                  </select>
-                </div>
-                <div className="col-span-2 sm:col-span-4">
-                  <label className={lbl}>Address</label>
-                  <input value={correct.address} onChange={(e) => setCorrect({ ...correct, address: e.target.value })} maxLength={500} className={inp} />
-                </div>
-              </div>
-              {correct.floors.map((f) => {
-                const set = (patch: Partial<Correction["floors"][number]>) => setCorrect({ ...correct, floors: correct.floors.map((x) => (x.key === f.key ? { ...x, ...patch } : x)) });
-                return (
-                  <div key={f.key} className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 sm:grid-cols-7">
-                    <select value={f.floorLabel} onChange={(e) => set({ floorLabel: e.target.value })} className={inp}>
-                      {FLOOR_LABELS.map((l) => (
-                        <option key={l.value} value={l.value}>
-                          {l.label}
-                        </option>
-                      ))}
-                    </select>
-                    <input type="number" value={f.buildupSqft} onChange={(e) => set({ buildupSqft: e.target.value })} placeholder="sq ft" className={inp} />
-                    <select value={f.constType} onChange={(e) => set({ constType: e.target.value as FloorInput["constType"] })} className={inp}>
-                      <option>RCC</option>
-                      <option>Asbestos</option>
-                      <option>Other</option>
-                    </select>
-                    <select value={f.usageType} onChange={(e) => set({ usageType: e.target.value })} className={`${inp} sm:col-span-2`}>
-                      {usageTypes.map((u) => (
-                        <option key={u}>{u}</option>
-                      ))}
-                    </select>
-                    <select value={f.occupancy} onChange={(e) => set({ occupancy: e.target.value as FloorInput["occupancy"] })} className={inp}>
-                      <option value="self">self</option>
-                      <option value="rented">rented</option>
-                    </select>
-                    <div className="flex gap-1">
-                      <select value={f.yearBuilt ?? ""} onChange={(e) => set({ yearBuilt: e.target.value || null })} className={inp}>
-                        <option value="">Same</option>
-                        {fyOptions(1950).map((y) => (
-                          <option key={y}>{y}</option>
-                        ))}
-                      </select>
-                      {correct.floors.length > 1 && (
-                        <button onClick={() => setCorrect({ ...correct, floors: correct.floors.filter((x) => x.key !== f.key) })} className="text-red-500" aria-label="Remove floor">
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-              <button
-                onClick={() =>
-                  setCorrect({
-                    ...correct,
-                    floors: [
-                      ...correct.floors,
-                      { floorLabel: nextFloorLabel(correct.floors.map((x) => x.floorLabel)), buildupSqft: "", constType: "RCC", usageType: usageTypes[0] ?? "Residential", occupancy: "self", yearBuilt: null, key: Date.now() },
-                    ],
-                  })
-                }
-                className="inline-flex items-center gap-1 text-xs font-semibold text-nnm-blue"
-              >
-                <Plus className="h-3.5 w-3.5" /> Add a floor
-              </button>
-            </div>
+            <HoldingDetailsEditor
+              value={correct}
+              onChange={setCorrect}
+              usageTypes={usageTypes}
+              title="Details as verified (used for the holding)"
+              onCancel={() => setCorrect(null)}
+              cancelLabel={sv ? "Use the Tax Surveyor's details" : "Use the applicant's details"}
+            />
           )}
           <div>
             <label className={lbl}>Your comments (required)</label>
@@ -431,21 +517,7 @@ export function NewHoldingRequestPanel({
                   solidWasteChargeType: swType,
                   isSlum,
                   ...(correct
-                    ? {
-                        ward: correct.ward,
-                        address: correct.address,
-                        plotAreaSqft: Number(correct.plotAreaSqft),
-                        roadType: correct.roadType,
-                        constructionYear: correct.constructionYear,
-                        floors: correct.floors.map((f) => ({
-                          floorLabel: f.floorLabel,
-                          constType: f.constType,
-                          usageType: f.usageType,
-                          occupancy: f.occupancy,
-                          buildupSqft: Number(f.buildupSqft),
-                          yearBuilt: f.yearBuilt || null,
-                        })),
-                      }
+                    ? fromCorrection(correct)
                     : {}),
                 });
                 return `${r.application_no} forwarded to the DMC.`;
@@ -527,6 +599,21 @@ export function NewHoldingRequestPanel({
       </div>
 
       <FloorsTable floors={r.floors} constructionYear={r.construction_year} />
+
+      {sv && (
+        <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          <b>Tax Surveyor&apos;s report - the holding is made from these{v ? " (with the Tax Daroga's corrections below)" : ""}:</b> ward {sv.ward}
+          {sv.ward !== r.ward ? <span className="font-semibold text-red-700"> (applicant: {r.ward})</span> : null}; plot {sv.plotAreaSqft} sq ft
+          {Number(sv.plotAreaSqft) !== Number(r.plot_area_sqft) ? <span className="font-semibold text-red-700"> (applicant: {Number(r.plot_area_sqft)})</span> : null}; road{" "}
+          {sv.roadType}
+          {sv.roadType !== r.road_type ? <span className="font-semibold text-red-700"> (applicant: {r.road_type})</span> : null}; built {sv.constructionYear}
+          {sv.constructionYear !== r.construction_year ? <span className="font-semibold text-red-700"> (applicant: {r.construction_year})</span> : null}; address{" "}
+          {sv.address}
+          <div className="mt-2">
+            <FloorsTable floors={sv.floors} constructionYear={sv.constructionYear} />
+          </div>
+        </div>
+      )}
 
       {v && (
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">

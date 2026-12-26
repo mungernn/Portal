@@ -72,8 +72,12 @@ function datasetRows(name: string, d: DatasetReport, labels: { count: string; am
   });
   return {
     [`${name} - by period`]: d.series.map((s) => point("Period", s.bucket, s)),
+    // The same, ward by ward - each day / week / month / year with its ward.
+    [`${name} - date & ward`]: (d.seriesByWard ?? []).map((s) => ({ Period: s.bucket, ...point("Ward", s.ward, s) })),
     [`${name} - by ward`]: d.byWard.map((w) => point("Ward", w.ward, w)),
-    ...(d.byCollector.length ? { [`${name} - by collector`]: d.byCollector.map((c) => point("Tax Collector", c.name, c)) } : {}),
+    ...(d.byCollector.length
+      ? { [`${name} - by collector`]: d.byCollector.map((c) => ({ ...point("Tax Collector", c.name, c), "Ward(s)": (c.wards ?? []).join(", ") })) }
+      : {}),
   } as Record<string, Record<string, unknown>[]>;
 }
 

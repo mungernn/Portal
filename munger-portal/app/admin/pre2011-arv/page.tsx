@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, BookOpen, CheckCircle2, Loader2, RotateCcw, Search, XCircle } from "lucide-react";
 import { AdminHeader } from "@/components/admin-header";
+import { ArvPartsEditor, arvPartsProblem, arvYearLabel, type ArvPart } from "@/components/admin/arv-parts-editor";
 import { Pre2011ArvCorrectionTab } from "@/components/admin/pre2011-arv-correction";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import { WARDS } from "@/lib/new-holding-api";
@@ -16,6 +17,7 @@ import {
   rejectEntry,
   submitEntry,
   type HoldingLookup,
+  type NeededPeriod,
   type Pre2011Entry,
   type WorklistRow,
 } from "@/lib/pre2011-arv-api";
@@ -27,10 +29,15 @@ const rs = (n: number) => `₹${n.toLocaleString("en-IN", { maximumFractionDigit
 const fmt = (v: string | null) => (v ? new Date(v).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" }) : "-");
 
 /** Tax Daroga: look up a holding and enter its register ARV for each pre-2011 period that is pending. */
+/** A line's years: the period, or the part of it it covers. */
+const partLabel = (e: { period: string; fromYear?: number | null; toYear?: number | null }) =>
+  e.fromYear != null && e.toYear != null ? `${arvYearLabel(e.fromYear)} to ${arvYearLabel(e.toYear)} (${e.period})` : e.period;
+
 function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
   const [holdingNo, setHoldingNo] = useState("");
   const [data, setData] = useState<HoldingLookup | null>(null);
-  const [arv, setArv] = useState<Record<string, string>>({});
+  // Per period, its ARV in one or more parts (the ARV could change within a period).
+  const [arv, setArv] = useState<Record<string, ArvPart[]>>({});
   const [reference, setReference] = useState("");
   const [remarks, setRemarks] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,11 +53,18 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
       setData(d);
       // Reverted for correction: start from what was entered, so only the wrong figure needs changing.
       const last = d.history[0];
+      const fresh = Object.fromEntries(d.neededPeriods.map((p) => [p.period, [{ from: p.spanFrom, to: p.spanTo, arv: "" }]]));
       if (last?.status === "reverted" && !d.pending) {
-        setArv(Object.fromEntries(last.entries.map((e) => [e.period, String(e.arv)])));
+        const prior: Record<string, ArvPart[]> = {};
+        for (const e of last.entries) {
+          const p = d.neededPeriods.find((n) => n.period === e.period);
+          if (!p) continue;
+          (prior[e.period] ??= []).push({ from: e.fromYear ?? p.spanFrom, to: e.toYear ?? p.spanTo, arv: String(e.arv) });
+        }
+        setArv({ ...fresh, ...prior });
         setReference(last.register_reference);
         setRemarks(last.remarks ?? "");
-      } else setArv({});
+      } else setArv(fresh);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not load this holding.");
     } finally {
@@ -71,8 +85,12 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
   async function save() {
     if (!data) return;
     setErr(null);
-    const entries = data.neededPeriods.map((p) => ({ period: p.period, arv: Number(arv[p.period]) }));
-    if (entries.some((e) => !(e.arv > 0))) return setErr("Enter the ARV for every period shown.");
+    const entries = data.neededPeriods.flatMap((p) =>
+      (arv[p.period] ?? []).map((part) => ({ period: p.period, arv: Number(part.arv), fromYear: part.from, toYear: part.to })),
+    );
+    if (entries.some((e) => !(e.arv > 0))) return setErr("Enter the ARV for every period (and every part) shown.");
+    const bad = data.neededPeriods.map((p) => arvPartsProblem(arv[p.period] ?? [])).find(Boolean);
+    if (bad) return setErr(bad);
     if (reference.trim().length < 3) return setErr("Give the demand register reference (register / page / serial no.).");
     setBusy(true);
     try {
@@ -89,7 +107,13 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
     }
   }
 
-  const total = data?.neededPeriods.reduce((s, p) => s + (Number(arv[p.period]) || 0) * (p.taxRatePercent / 100) * p.pendingYearCount, 0) ?? 0;
+  /** Tax for the pending years a period's parts cover. */
+  const periodTax = (p: NeededPeriod) =>
+    (arv[p.period] ?? []).reduce(
+      (s, part) => s + (Number(part.arv) || 0) * (p.taxRatePercent / 100) * p.pendingYearList.filter((y) => y >= part.from && y <= part.to).length,
+      0,
+    );
+  const total = data?.neededPeriods.reduce((s, p) => s + periodTax(p), 0) ?? 0;
 
   return (
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
@@ -150,7 +174,8 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
           ) : (
             <>
               <p className="text-sm text-slate-700">
-                Pending years with no assessment: <b className="text-red-700">{data.missingYears}</b>. Enter the annual ARV recorded in the demand register for each period.
+                Pending years with no assessment: <b className="text-red-700">{data.missingYears}</b>. Enter the annual ARV recorded in the demand register for each
+                period. If the ARV changed within a period, add a part for each ARV with its years.
               </p>
               <table className="w-full text-sm">
                 <thead>
@@ -158,13 +183,13 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
                     <th className="py-2">Period of assessment</th>
                     <th className="py-2">Pending years</th>
                     <th className="py-2">Tax rate</th>
-                    <th className="py-2">Annual ARV (₹)</th>
+                    <th className="py-2">Annual ARV (₹) - by part if it changed</th>
                     <th className="py-2 text-right">Tax for pending years</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.neededPeriods.map((p) => {
-                    const a = Number(arv[p.period]) || 0;
+                    const a = periodTax(p);
                     return (
                       <tr key={p.period} className="border-b border-slate-100">
                         <td className="py-2">{p.period}</td>
@@ -173,16 +198,16 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
                         </td>
                         <td className="py-2">{p.taxRatePercent}%</td>
                         <td className="py-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={arv[p.period] ?? ""}
-                            onChange={(e) => setArv({ ...arv, [p.period]: e.target.value })}
-                            className={`${inputClass} max-w-[10rem]`}
+                          <ArvPartsEditor
+                            spanFrom={p.spanFrom}
+                            spanTo={p.spanTo}
+                            ratePercent={p.taxRatePercent}
+                            parts={arv[p.period] ?? []}
+                            onChange={(parts) => setArv({ ...arv, [p.period]: parts })}
+                            inputClass={inputClass}
                           />
                         </td>
-                        <td className="py-2 text-right font-mono">{a ? rs(a * (p.taxRatePercent / 100) * p.pendingYearCount) : "-"}</td>
+                        <td className="py-2 text-right align-top font-mono">{a ? rs(a) : "-"}</td>
                       </tr>
                     );
                   })}
@@ -214,7 +239,7 @@ function EntryForm({ onSaved }: { onSaved: (msg: string) => void }) {
               <p className="mb-1 font-semibold">Earlier entries</p>
               {data.history.map((h) => (
                 <p key={h.id}>
-                  {fmt(h.entered_at)} by {h.entered_by_name}: {h.entries.map((e) => `${e.period} ARV ${rs(e.arv)}`).join("; ")} - <b>{h.status}</b>
+                  {fmt(h.entered_at)} by {h.entered_by_name}: {h.entries.map((e) => `${partLabel(e)} ARV ${rs(e.arv)}`).join("; ")} - <b>{h.status}</b>
                   {h.status === "reverted"
                     ? `${h.reverted_from === "approved" && h.decided_by_name ? ` after approval by ${h.decided_by_name},` : ""} by ${h.reverted_by_name}: ${h.revert_comment}`
                     : `${h.decided_by_name ? ` by ${h.decided_by_name}` : ""}${h.decision_remarks ? ` (${h.decision_remarks})` : ""}`}
@@ -287,8 +312,8 @@ function EntryCard({ e, role, onDone }: { e: Pre2011Entry; role: string; onDone:
         </thead>
         <tbody>
           {e.lines.map((l) => (
-            <tr key={l.period} className="border-t border-slate-100">
-              <td className="py-1">{l.period}</td>
+            <tr key={`${l.period}-${l.fromYear ?? ""}`} className="border-t border-slate-100">
+              <td className="py-1">{partLabel(l)}</td>
               <td className="py-1">{rs(l.arv)}</td>
               <td className="py-1">{l.taxRatePercent}%</td>
               <td className="py-1">{rs(l.annualTax)}</td>

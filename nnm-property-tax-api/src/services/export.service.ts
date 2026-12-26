@@ -97,7 +97,17 @@ export async function buildReceiptsExportWorkbook(range: "daily" | "monthly" | "
     rows = await paymentRepository.findByDateRange(from, to);
   }
 
-  addSheetFromRows(workbook, sheetName, rows as unknown as Record<string, unknown>[]);
+  // The holding's ward first (Dec 2026 - the ward on the daily / monthly receipt files).
+  const nos = [...new Set(rows.map((r) => r.holding_no).filter(Boolean))];
+  const { rows: wardRows } = nos.length
+    ? await pool.query<{ holding_no: string; ward: string | null }>(`SELECT holding_no, normalize_ward(ward) AS ward FROM properties WHERE holding_no = ANY($1::text[])`, [nos])
+    : { rows: [] };
+  const wardOf = new Map(wardRows.map((w) => [w.holding_no, w.ward]));
+  addSheetFromRows(
+    workbook,
+    sheetName,
+    rows.map((r) => ({ ward: wardOf.get(r.holding_no) ?? "", ...(r as unknown as Record<string, unknown>) })),
+  );
   return workbook;
 }
 

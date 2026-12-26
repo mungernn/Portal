@@ -310,6 +310,8 @@ export interface StaffDetail {
     assigned_surveyor_username: string | null;
     assigned_surveyor_name: string | null;
     verified_details: (Partial<CreateHoldingBody> & { solidWasteChargeType?: string; isSlum?: boolean }) | null;
+    /** The holding as the Tax Surveyor found it - preferred over the applicant's entry (migration 227). */
+    surveyed_details?: Required<CreateHoldingBody> | null;
     new_holding_no: string | null;
   };
   documents: { id: string; doc_type: string; label: string; file_name: string; mime_type: string; size_bytes: string }[];
@@ -347,7 +349,8 @@ export interface CreateHoldingBody {
 
 export const assignRequest = (id: string, body: { registerOldHoldingNo: string; surveyorUsername: string; remarks?: string | null }) =>
   staffPost<{ ok: true }>(`${id}/assign`, body, "Could not send the request for field verification.");
-export const submitFieldReport = (id: string, body: FieldReportBody) => staffPost<{ ok: true }>(`${id}/field-report`, body, "Could not save the field report.");
+export const submitFieldReport = (id: string, body: FieldReportBody & { surveyedDetails: Required<CreateHoldingBody> }) =>
+  staffPost<{ ok: true }>(`${id}/field-report`, body, "Could not save the field report.");
 export const darogaForward = (id: string, body: CreateHoldingBody & { remarks: string; solidWasteChargeType: string; isSlum: boolean }) =>
   staffPost<{ ok: true }>(`${id}/daroga-forward`, body, "Could not forward the request.");
 export const sendBackToDaroga = (id: string, remarks: string) => staffPost<{ ok: true }>(`${id}/send-back`, { remarks }, "Could not send the request back.");

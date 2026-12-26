@@ -37,6 +37,13 @@ export interface WardRow extends Tally {
 export interface CollectorRow extends Tally {
   username: string | null;
   name: string;
+  /** The wards this collector's items were in (for the Excel). */
+  wards?: string[];
+}
+/** One period in one ward (for the Excel's date & ward sheets). */
+export interface PeriodWardRow extends Tally {
+  bucket: string;
+  ward: string;
 }
 export interface DatasetReport {
   total: Tally;
@@ -47,6 +54,8 @@ export interface DatasetReport {
   byType?: { type: string; count: number; amount: number }[];
   /** Ward x Tax Collector x payment mode, one row each (Dec 2026 - the single collection table). */
   breakdown?: BreakdownRow[];
+  /** Period x ward, one row each (Dec 2026 - the ward on the daily / weekly ... sheets). */
+  seriesByWard?: PeriodWardRow[];
 }
 
 interface DatasetConfig {
@@ -162,6 +171,8 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
   const collectors = new Map<string, CollectorRow>();
   const types = new Map<string, { count: number; amount: number }>();
   const breakdown = new Map<string, BreakdownRow>();
+  const periodWard = new Map<string, PeriodWardRow>();
+  const collectorWards = new Map<string, Set<string>>();
 
   const add = (t: Tally, r: { n: number; amt: number; n2: number }) => {
     t.count += r.n;
@@ -177,11 +188,16 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
     const wardKey = r.ward?.trim() ? r.ward.trim() : "(no ward)";
     if (!wards.has(wardKey)) wards.set(wardKey, { ward: wardKey, count: 0, amount: 0, count2: 0 });
     add(wards.get(wardKey)!, r);
+    const pwKey = `${r.bucket}\u0000${wardKey}`;
+    if (!periodWard.has(pwKey)) periodWard.set(pwKey, { bucket: r.bucket, ward: wardKey, count: 0, amount: 0, count2: 0 });
+    add(periodWard.get(pwKey)!, r);
 
     if (cfg.collUser) {
       const key = r.coll_user ?? "";
       if (!collectors.has(key)) collectors.set(key, { username: r.coll_user, name: r.coll_user ? (r.coll_name ?? r.coll_user) : "Not attributed to a collector", count: 0, amount: 0, count2: 0 });
       add(collectors.get(key)!, r);
+      if (!collectorWards.has(key)) collectorWards.set(key, new Set());
+      collectorWards.get(key)!.add(wardKey);
     }
     if (cfg.typeExpr && cfg.collUser) {
       const mode = r.type ?? "Unknown";
@@ -217,7 +233,10 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
     total,
     series: [...series.values()].sort((a, b) => a.bucket.localeCompare(b.bucket)),
     byWard: [...wards.values()].sort((a, b) => compareWards(a.ward, b.ward)),
-    byCollector: [...collectors.values()].sort((a, b) => a.name.localeCompare(b.name)),
+    byCollector: [...collectors.values()]
+      .map((c) => ({ ...c, wards: [...(collectorWards.get(c.username ?? "") ?? [])].sort(compareWards) }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    seriesByWard: [...periodWard.values()].sort((a, b) => a.bucket.localeCompare(b.bucket) || compareWards(a.ward, b.ward)),
     ...(cfg.typeExpr ? { byType: [...types.entries()].map(([type, t]) => ({ type, count: t.count, amount: t.amount })).sort((a, b) => b.amount - a.amount || b.count - a.count) } : {}),
     ...(cfg.typeExpr && cfg.collUser
       ? {

@@ -40,7 +40,18 @@ export const postPre2011Entry = asyncHandler(async (req: Request, res: Response)
   const b = z
     .object({
       holdingNo: z.string().trim().min(1).max(32),
-      entries: z.array(z.object({ period: z.string().min(1).max(64), arv: z.coerce.number().positive("ARV must be more than 0.").max(1e9) })).min(1).max(6),
+      entries: z
+        .array(
+          z.object({
+            period: z.string().min(1).max(64),
+            arv: z.coerce.number().positive("ARV must be more than 0.").max(1e9),
+            // A part of the period (the ARV changed within it); both absent = the whole period.
+            fromYear: z.coerce.number().int().min(1900).max(2010).nullish(),
+            toYear: z.coerce.number().int().min(1900).max(2010).nullish(),
+          }),
+        )
+        .min(1)
+        .max(40),
       registerReference: z.string().trim().min(3, "Give the demand register reference (register / page / serial no.).").max(300),
       remarks: z.string().trim().max(1000).nullish(),
     })

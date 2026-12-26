@@ -30,10 +30,25 @@ export interface NeededPeriod {
   taxRatePercent: number;
   pendingYears: string;
   pendingYearCount: number;
+  /** Each pending year (start year). */
+  pendingYearList: number[];
+  /** The years of the period the holding existed in - the range a part can take. */
+  spanFrom: number;
+  spanTo: number;
+}
+
+/** One line of an entry: an ARV for a whole period, or for a part of it (fromYear / toYear). */
+export interface ArvLine {
+  period: string;
+  arv: number;
+  fromYear?: number | null;
+  toYear?: number | null;
 }
 
 export interface EntryLine {
   period: string;
+  fromYear?: number | null;
+  toYear?: number | null;
   arv: number;
   taxRatePercent: number;
   annualTax: number;
@@ -47,7 +62,7 @@ export interface Pre2011Entry {
   owner_name: string;
   ward: string | null;
   tax_paid_till_year: string | null;
-  entries: { period: string; arv: number }[];
+  entries: ArvLine[];
   lines: EntryLine[];
   pendingTaxTotal: number;
   register_reference: string;
@@ -81,7 +96,7 @@ export interface HoldingLookup {
   pending: { id: string; entered_at: string; entered_by_name: string } | null;
   history: ({
     id: string;
-    entries: { period: string; arv: number }[];
+    entries: ArvLine[];
     register_reference: string;
     remarks: string | null;
     status: string;
@@ -98,7 +113,7 @@ export const lookupHolding = (holdingNo: string) => call<HoldingLookup>(`/holdin
 export const fetchEntries = (status?: string) =>
   call<{ entries: Pre2011Entry[]; pending: number; role: string }>(`/entries${status ? `?status=${status}` : ""}`, {}, "Could not load the entries.");
 export const fetchPendingCount = () => call<{ pending: number }>("/pending-count").then((r) => r.pending);
-export const submitEntry = (body: { holdingNo: string; entries: { period: string; arv: number }[]; registerReference: string; remarks: string | null }) =>
+export const submitEntry = (body: { holdingNo: string; entries: ArvLine[]; registerReference: string; remarks: string | null }) =>
   call<{ id: number }>("/entries", { method: "POST", body: JSON.stringify(body) }, "Could not save the entry.");
 export const approveEntry = (id: string, remarks: string | null) => call(`/entries/${id}/approve`, { method: "POST", body: JSON.stringify({ remarks }) }, "Could not approve.");
 /** Back to the Tax Daroga for correction: waiting entry (City Manager / DMC / MC) or approved entry (DMC / MC). */
@@ -108,8 +123,17 @@ export const ROLE_NAME: Record<string, string> = { city_manager: "City Manager",
 export const rejectEntry = (id: string, reason: string) => call(`/entries/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }, "Could not reject.");
 
 // ---- Pre-2011 ARV correction (migration 226): Tax Daroga enters with office order + demand register proofs; Commissioner approves ----
+export interface CorrectionSegment {
+  fromYear: number;
+  toYear: number;
+  arv: number | null;
+  annualTax: number | null;
+}
 export interface CorrectionPeriod {
   period: string;
+  /** On record now, in parts where the ARV changed within the period. */
+  segments: CorrectionSegment[];
+  pendingYearList: number[];
   ratePercent: number;
   startYear: number;
   closingYear: number;
@@ -120,6 +144,12 @@ export interface CorrectionPeriod {
 }
 export interface CorrectionLine {
   period: string;
+  /** The years corrected, e.g. "2003-2004 to 2007-2008" (absent on corrections of a whole period made before parts). */
+  label?: string;
+  fromYear?: number;
+  toYear?: number;
+  /** The ARV on record differed across these years. */
+  oldArvVaries?: boolean;
   oldArv: number | null;
   oldAnnualTax: number | null;
   newArv: number;
@@ -176,7 +206,7 @@ export const fetchCorrections = (status?: string) =>
   call<{ corrections: Correction[]; pending: number }>(`/corrections${status ? `?status=${status}` : ""}`, {}, "Could not load the corrections.");
 export const submitCorrection = (body: {
   holdingNo: string;
-  lines: { period: string; newArv: number }[];
+  lines: { period: string; newArv: number; fromYear: number; toYear: number }[];
   basis: string;
   officeOrderNo: string;
   officeOrderDate: string;

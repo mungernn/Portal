@@ -1,10 +1,10 @@
+import { normaliseRanges, periodSpan, rangeStage, type ArvRangeInput } from "./pre2011Ranges.service";
 import { pool } from "../config/db";
 import { ApiError } from "../utils/ApiError";
 import { parseYearStartOrNull } from "../utils/assessmentYear";
 import { propertyRepository } from "../repositories/property.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
 import { PERIOD_OF_ASSESSMENT_BUCKETS, PERIOD_TAX_RATES } from "../constants/taxRates";
-import { computeStageYears } from "./computeStageYears.service";
 import { entryRevertEventRepository } from "../repositories/entryRevertEvent.repository";
 import { missingTaxYears, yearRangesLabel } from "./arrears.service";
 import type { AdminTokenPayload } from "../types/admin.types";
@@ -47,15 +47,29 @@ export interface NeededPeriod {
   /** The pending years in this period that the entry will assess, e.g. "2008-2009 to 2010-2011". */
   pendingYears: string;
   pendingYearCount: number;
+  /** Each pending year (start year), for working out the tax of a part of the period. */
+  pendingYearList: number[];
+  /** The years of the period the holding existed in - the range a part can take. */
+  spanFrom: number;
+  spanTo: number;
 }
 
 /** The pre-2011 periods that cover this holding's missing pre-2011 years. */
-function neededPeriods(missing: number[]): NeededPeriod[] {
+function neededPeriods(missing: number[], creationYear: number | null): NeededPeriod[] {
   const pre = missing.filter((y) => y < 2011);
   return PRE_2011_PERIODS.map((period) => {
     const { start, end } = periodRange(period);
     const years = pre.filter((y) => y >= start && y <= end);
-    return { period, taxRatePercent: (PERIOD_TAX_RATES[period] ?? 0) * 100, pendingYears: years.length ? yearRangesLabel(years) : "", pendingYearCount: years.length };
+    const span = years.length ? periodSpan(period, creationYear) : { from: 0, to: 0 };
+    return {
+      period,
+      taxRatePercent: (PERIOD_TAX_RATES[period] ?? 0) * 100,
+      pendingYears: years.length ? yearRangesLabel(years) : "",
+      pendingYearCount: years.length,
+      pendingYearList: years,
+      spanFrom: span.from,
+      spanTo: span.to,
+    };
   }).filter((p) => p.pendingYearCount > 0);
 }
 
@@ -88,7 +102,7 @@ export async function lookupHolding(holdingNo: string) {
     },
     missingYears: missing.length ? yearRangesLabel(missing) : null,
     missingAfter2011: missing.some((y) => y >= 2011) ? yearRangesLabel(missing.filter((y) => y >= 2011)) : null,
-    neededPeriods: neededPeriods(missing),
+    neededPeriods: neededPeriods(missing, parseYearStartOrNull(property.holding_creation_year)),
     pending: history.find((h) => h.status === "pending") ?? null,
     history,
   };
@@ -146,10 +160,8 @@ export async function worklist(ward?: string) {
     .filter((r) => r.missingYears);
 }
 
-export interface ArvEntryInput {
-  period: string;
-  arv: number;
-}
+/** One line of an entry: an ARV for a period, or for a part of it (fromYear / toYear - when the ARV changed within it). */
+export type ArvEntryInput = ArvRangeInput;
 
 /** Tax Daroga: enters the register ARV for every needed period; goes to the City Manager. */
 export async function submitEntry(admin: AdminTokenPayload, holdingNo: string, entries: ArvEntryInput[], registerReference: string, remarks: string | null) {
@@ -157,22 +169,18 @@ export async function submitEntry(admin: AdminTokenPayload, holdingNo: string, e
   if (!property) throw ApiError.notFound(`No holding found with number "${holdingNo}".`);
   if (await pendingEntryFor(property.holding_no)) throw ApiError.badRequest("An entry for this holding is already waiting for the City Manager's approval.");
   const stages = await propertyRepository.findTaxHistoryByHoldingNo(property.holding_no);
-  const needed = neededPeriods(missingTaxYears(property, stages));
+  const creationYear = parseYearStartOrNull(property.holding_creation_year);
+  const needed = neededPeriods(missingTaxYears(property, stages), creationYear);
   if (!needed.length) throw ApiError.badRequest("This holding has no pending years before 2011-12 without an assessment - nothing to enter.");
 
-  const byPeriod = new Map(entries.map((e) => [e.period, e]));
   for (const e of entries) {
     if (!needed.some((n) => n.period === e.period)) throw ApiError.badRequest(`"${e.period}" is not one of the periods this holding needs.`);
   }
-  const missingPeriods = needed.filter((n) => !(Number(byPeriod.get(n.period)?.arv) > 0));
-  if (missingPeriods.length) throw ApiError.badRequest(`Enter the ARV for: ${missingPeriods.map((n) => n.period).join("; ")}.`);
-  // Validates each period against the holding's creation year exactly as approval will.
-  const creationYear = parseYearStartOrNull(property.holding_creation_year);
-  const clean = needed.map((n) => {
-    const arv = Math.round(Number(byPeriod.get(n.period)!.arv) * 100) / 100;
-    computeStageYears(n.period, arv, creationYear);
-    return { period: n.period, arv };
-  });
+  // Each line checked exactly as approval will use it; a period can be in parts, each with its own ARV.
+  const clean = normaliseRanges(entries, creationYear);
+  // Every pending year without an assessment must get an ARV.
+  const uncovered = needed.flatMap((n) => n.pendingYearList.filter((y) => !clean.some((c) => c.period === n.period && c.fromYear <= y && y <= c.toYear)));
+  if (uncovered.length) throw ApiError.badRequest(`Enter the ARV for: ${yearRangesLabel(uncovered)}.`);
 
   const { rows } = await pool.query<{ id: string }>(
     `INSERT INTO pre2011_arv_entries (holding_no, entries, register_reference, remarks, entered_by_username, entered_by_name)
@@ -202,8 +210,9 @@ export async function listEntries(status?: "pending" | "approved" | "rejected" |
     const pendingFrom = Math.max((paidTill ?? (creation ?? 0) - 1) + 1, creation ?? -Infinity);
     const lines = (r.entries as ArvEntryInput[]).map((e) => {
       const { start, end } = periodRange(e.period);
-      const from = Math.max(start, pendingFrom);
-      const years = end >= from ? end - from + 1 : 0;
+      const from = Math.max(e.fromYear ?? start, pendingFrom);
+      const to = e.toYear ?? end;
+      const years = to >= from ? to - from + 1 : 0;
       const rate = PERIOD_TAX_RATES[e.period] ?? 0;
       const annualTax = Math.round(e.arv * rate * 100) / 100;
       return { ...e, taxRatePercent: rate * 100, annualTax, pendingYears: years, pendingTax: Math.round(annualTax * years * 100) / 100 };
@@ -243,8 +252,9 @@ export async function approveEntry(admin: AdminTokenPayload, id: number, remarks
     const creationYear = parseYearStartOrNull(property.holding_creation_year);
     const addedBy = `${e.entered_by_name} (register ARV), approved by ${admin.displayName}`.slice(0, 64);
     const stageIds: string[] = [];
-    for (const line of e.entries) {
-      const st = computeStageYears(line.period, line.arv, creationYear);
+    // Entries made before parts were possible cover the whole period (no fromYear / toYear).
+    for (const line of normaliseRanges(e.entries, creationYear)) {
+      const st = rangeStage(line, creationYear);
       const { rows: ins } = await client.query<{ id: string }>(
         `INSERT INTO tax_history_stages (holding_no, period_of_assessment, start_year_used, closing_year, arv_in_period, tax_rate_in_period,
                                          annual_tax_amount, years_count, total_amount, added_by, added_date, auto_generated)

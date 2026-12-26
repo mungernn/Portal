@@ -230,7 +230,25 @@ export const postAssign = asyncHandler(async (req: Request, res: Response) => {
 
 /** POST /:id/field-report - Tax Surveyor. */
 export const postFieldReport = asyncHandler(async (req: Request, res: Response) => {
-  await submitFieldReport(id(req), body(fieldReportSchema, req), viewer(req));
+  // The holding's details as found on site - the holding is made from these (not from the applicant's entry).
+  const b = body(
+    fieldReportSchema.extend({
+      surveyedDetails: z.object(
+        {
+          ward: propertyFields.ward,
+          address: propertyFields.address,
+          plotAreaSqft: propertyFields.plotAreaSqft,
+          roadType: propertyFields.roadType,
+          constructionYear: propertyFields.constructionYear,
+          floors: propertyFields.floors,
+        },
+        { required_error: "Enter the holding's details as found on site - plot area, road, year of construction and every floor." },
+      ),
+    }),
+    req,
+  );
+  const { surveyedDetails, ...report } = b;
+  await submitFieldReport(id(req), report, viewer(req), surveyedDetails);
   res.status(200).json({ ok: true });
 });
 

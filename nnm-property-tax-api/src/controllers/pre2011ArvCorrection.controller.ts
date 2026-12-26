@@ -49,9 +49,17 @@ export const postCorrection = asyncHandler(async (req: Request, res: Response) =
     .object({
       holdingNo: z.string().trim().min(1).max(32),
       lines: z
-        .array(z.object({ period: z.string().max(40), newArv: z.coerce.number().positive().max(1e9) }))
+        .array(
+          z.object({
+            period: z.string().max(40),
+            newArv: z.coerce.number().positive().max(1e9),
+            // A part of the period (the ARV changed within it); both absent = the whole period.
+            fromYear: z.coerce.number().int().min(1900).max(2010).nullish(),
+            toYear: z.coerce.number().int().min(1900).max(2010).nullish(),
+          }),
+        )
         .min(1)
-        .max(6),
+        .max(40),
       basis: z.string().max(2000),
       officeOrderNo: z.string().max(100),
       officeOrderDate: z.string().max(10),

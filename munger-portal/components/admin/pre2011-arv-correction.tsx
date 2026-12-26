@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, CheckCircle2, FileText, Loader2, Search, Upload, XCircle } from "lucide-react";
 import { blobToBase64, prepareUpload } from "@/lib/upload-limits";
+import { ArvPartsEditor, arvPartsProblem, type ArvPart } from "@/components/admin/arv-parts-editor";
 import {
   approveCorrection,
   fetchCorrectionHolding,
@@ -12,6 +13,7 @@ import {
   submitCorrection,
   type Correction,
   type CorrectionLookup,
+  type CorrectionPeriod,
   type ProofUpload,
 } from "@/lib/pre2011-arv-api";
 
@@ -42,12 +44,16 @@ function LinesTable({ c }: { c: Correction }) {
         </thead>
         <tbody>
           {c.lines.map((l) => (
-            <tr key={l.period} className="border-t border-slate-100">
-              <td className="px-3 py-1.5">{l.period}</td>
-              <td className="px-3 py-1.5 text-right">{inr(l.oldArv)}</td>
+            <tr key={`${l.period}-${l.fromYear ?? ""}`} className="border-t border-slate-100">
+              <td className="px-3 py-1.5">
+                {l.label ?? l.period}
+                {l.label && l.label !== l.period && <span className="block text-xs text-slate-400">{l.period}</span>}
+              </td>
+              <td className="px-3 py-1.5 text-right">{l.oldArvVaries ? <span className="text-slate-500">varies</span> : inr(l.oldArv)}</td>
               <td className="px-3 py-1.5 text-right font-semibold">{inr(l.newArv)}</td>
               <td className="px-3 py-1.5 text-right">
-                {inr(l.oldAnnualTax)} → <b>{inr(l.newAnnualTax)}</b> <span className="text-xs text-slate-400">({l.newRatePercent}%)</span>
+                {l.oldArvVaries ? "varies" : inr(l.oldAnnualTax)} → <b>{inr(l.newAnnualTax)}</b>{" "}
+                <span className="text-xs text-slate-400">({l.newRatePercent}%)</span>
               </td>
               <td className="px-3 py-1.5 text-right">
                 {l.years}{" "}
@@ -258,7 +264,8 @@ function ProofPicker({
 function CorrectionForm({ onSaved }: { onSaved: (msg: string) => void }) {
   const [holding, setHolding] = useState("");
   const [look, setLook] = useState<CorrectionLookup | null>(null);
-  const [arv, setArv] = useState<Record<string, string>>({});
+  // Per period, the corrected ARV in one or more parts (none = keep the period as it is).
+  const [arv, setArv] = useState<Record<string, ArvPart[]>>({});
   const [basis, setBasis] = useState("");
   const [orderNo, setOrderNo] = useState("");
   const [orderDate, setOrderDate] = useState("");
@@ -278,18 +285,29 @@ function CorrectionForm({ onSaved }: { onSaved: (msg: string) => void }) {
     }
   }
 
+  /** The tax a year on record for year y of period p. */
+  const oldTax = (p: CorrectionPeriod, y: number) => p.segments.find((g) => g.fromYear <= y && y <= g.toYear)?.annualTax ?? 0;
   const rows = (look?.periods ?? []).map((p) => {
-    const v = Number(arv[p.period]);
-    const has = arv[p.period]?.trim() && v > 0;
-    const newTax = has ? Math.round(v * p.ratePercent) / 100 : null;
-    const change = newTax !== null ? Math.round((newTax - (p.currentAnnualTax ?? 0)) * p.pendingYears * 100) / 100 : 0;
-    const same = has && p.currentArv !== null && Math.abs(p.currentArv - v) < 0.005;
-    return { p, v, has, newTax, change, same };
+    const parts = arv[p.period] ?? [];
+    const priced = parts.map((part) => {
+      const v = Number(part.arv);
+      const newTax = v > 0 ? Math.round(v * p.ratePercent) / 100 : null;
+      const pending = p.pendingYearList.filter((y) => y >= part.from && y <= part.to);
+      const change = newTax === null ? 0 : Math.round(pending.reduce((t, y) => t + newTax - oldTax(p, y), 0) * 100) / 100;
+      return { part, v, newTax, change };
+    });
+    return { p, priced, change: priced.reduce((t, x) => t + x.change, 0) };
   });
-  const lines = rows.filter((r) => r.has && !r.same).map((r) => ({ period: r.p.period, newArv: r.v }));
-  const totalChange = rows.reduce((s, r) => s + (r.has && !r.same ? r.change : 0), 0);
+  const lines = rows.flatMap((r) =>
+    r.priced.filter((x) => x.v > 0).map((x) => ({ period: r.p.period, newArv: x.v, fromYear: x.part.from, toYear: x.part.to })),
+  );
+  const partsIncomplete = rows.some((r) => r.priced.some((x) => !(x.v > 0)));
+  const partsProblem = rows.map((r) => arvPartsProblem(arv[r.p.period] ?? [])).find(Boolean) ?? null;
+  const totalChange = rows.reduce((t, r) => t + r.change, 0);
   const missing = [
     !lines.length && "the corrected ARV for at least one period (different from the one on record)",
+    partsIncomplete && "the ARV of every part you added",
+    partsProblem,
     basis.trim().length < 10 && "the basis for the change",
     !orderNo.trim() && "the office order number",
     !orderDate && "the office order date",
@@ -365,57 +383,78 @@ function CorrectionForm({ onSaved }: { onSaved: (msg: string) => void }) {
             </p>
           ) : (
             <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-              <h3 className="text-sm font-semibold text-slate-800">1. Corrected pre-2011 ARV - leave a period blank to keep it as it is</h3>
+              <h3 className="text-sm font-semibold text-slate-800">
+                1. Corrected pre-2011 ARV - correct only the period(s) or years that are wrong; if the ARV changed within a period, add a
+                part for each
+              </h3>
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-slate-50 text-xs text-slate-500">
                     <tr>
                       <th className="px-3 py-2 text-left">Period</th>
-                      <th className="px-3 py-2 text-right">ARV on record</th>
-                      <th className="px-3 py-2 text-right">Tax a year on record</th>
-                      <th className="px-3 py-2 text-left">Corrected ARV</th>
-                      <th className="px-3 py-2 text-right">New tax a year</th>
-                      <th className="px-3 py-2 text-right">Unpaid years</th>
+                      <th className="px-3 py-2 text-left">ARV on record</th>
+                      <th className="px-3 py-2 text-left">Corrected ARV - by part if it changed within the period</th>
                       <th className="px-3 py-2 text-right">Change in arrear</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {rows.map(({ p, has, newTax, change, same }) => (
-                      <tr key={p.period} className="border-t border-slate-100">
+                    {rows.map(({ p, change }) => (
+                      <tr key={p.period} className="border-t border-slate-100 align-top">
                         <td className="px-3 py-2">
                           {p.period}
                           <span className="block text-xs text-slate-400">
-                            {yr(p.startYear)} to {yr(p.closingYear)} · {p.years} yr · {p.ratePercent}% of ARV
+                            {yr(p.startYear)} to {yr(p.closingYear)} · {p.years} yr · {p.ratePercent}% of ARV · {p.pendingYears} unpaid
                           </span>
                         </td>
-                        <td className="px-3 py-2 text-right">
-                          {p.currentArv === null ? <span className="text-slate-400">not on record</span> : inr(p.currentArv)}
+                        <td className="px-3 py-2 text-xs">
+                          {p.segments.map((g) => (
+                            <span key={g.fromYear} className="block whitespace-nowrap">
+                              {g.fromYear === g.toYear ? yr(g.fromYear) : `${yr(g.fromYear)} to ${yr(g.toYear)}`}:{" "}
+                              {g.arv === null ? <span className="text-slate-400">not on record</span> : <b>{inr(g.arv)}</b>}
+                              {g.annualTax !== null && <span className="text-slate-400"> ({inr(g.annualTax)}/yr)</span>}
+                            </span>
+                          ))}
                         </td>
-                        <td className="px-3 py-2 text-right">{inr(p.currentAnnualTax)}</td>
                         <td className="px-3 py-2">
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            value={arv[p.period] ?? ""}
-                            onChange={(e) => setArv({ ...arv, [p.period]: e.target.value })}
-                            className={`${input} w-32`}
-                          />
-                          {same && <span className="block text-xs text-amber-700">Same as on record</span>}
+                          {(arv[p.period] ?? []).length === 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setArv({ ...arv, [p.period]: [{ from: p.startYear, to: p.closingYear, arv: "" }] })}
+                              className="text-xs font-semibold text-nnm-blue hover:underline"
+                            >
+                              Correct this period
+                            </button>
+                          ) : (
+                            <>
+                              <ArvPartsEditor
+                                spanFrom={p.startYear}
+                                spanTo={p.closingYear}
+                                ratePercent={p.ratePercent}
+                                parts={arv[p.period] ?? []}
+                                onChange={(parts) => setArv({ ...arv, [p.period]: parts })}
+                                inputClass={input}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setArv({ ...arv, [p.period]: [] })}
+                                className="mt-1 text-xs text-slate-500 hover:underline"
+                              >
+                                Keep as on record
+                              </button>
+                            </>
+                          )}
                         </td>
-                        <td className="px-3 py-2 text-right font-semibold">{has ? inr(newTax) : "-"}</td>
-                        <td className="px-3 py-2 text-right">{p.pendingYears}</td>
                         <td
                           className={`px-3 py-2 text-right font-semibold ${change > 0 ? "text-red-700" : change < 0 ? "text-green-700" : ""}`}
                         >
-                          {has && !same ? `${change > 0 ? "+" : ""}${inr(change)}` : "-"}
+                          {(arv[p.period] ?? []).length ? `${change > 0 ? "+" : ""}${inr(change)}` : "-"}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-semibold">
                     <tr>
-                      <td colSpan={6} className="px-3 py-2">
+                      <td colSpan={3} className="px-3 py-2">
                         Change in the unpaid tax (before penalty)
                       </td>
                       <td className="px-3 py-2 text-right">
