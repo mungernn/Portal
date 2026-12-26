@@ -1,3 +1,11 @@
+import {
+  getCorrectionHolding,
+  getCorrectionProof,
+  getCorrections as getPre2011Corrections,
+  postCorrection,
+  postCorrectionApprove,
+  postCorrectionReject,
+} from "../controllers/pre2011ArvCorrection.controller";
 import { getPrevYearBasisHandler, postPrevYearBasisHandler } from "../controllers/prevYearBasis.controller";
 import {
   getFieldRecords,
@@ -1231,6 +1239,13 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// Pre-2011 ARV correction (migration 226): Tax Daroga enters with office order + demand register proofs; Commissioner approves.
+adminRouter.get("/pre2011-arv/corrections", requirePre2011View, getPre2011Corrections);
+adminRouter.get("/pre2011-arv/corrections/holding/:holdingNo", requirePre2011View, getCorrectionHolding);
+adminRouter.get("/pre2011-arv/corrections/proofs/:id", requirePre2011View, getCorrectionProof);
+adminRouter.post("/pre2011-arv/corrections", requireAdminRole("tax_daroga"), postCorrection);
+adminRouter.post("/pre2011-arv/corrections/:id/approve", requireAdminRole("commissioner"), postCorrectionApprove);
+adminRouter.post("/pre2011-arv/corrections/:id/reject", requireAdminRole("commissioner"), postCorrectionReject);
 
 // Bulk demand notice generation
 adminRouter.post("/demand-notices/bulk-generate", requireSeniorAdmin, postBulkGenerateDemandNotices);

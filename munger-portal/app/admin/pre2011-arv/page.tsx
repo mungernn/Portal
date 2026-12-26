@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { AlertCircle, BookOpen, CheckCircle2, Loader2, RotateCcw, Search, XCircle } from "lucide-react";
 import { AdminHeader } from "@/components/admin-header";
+import { Pre2011ArvCorrectionTab } from "@/components/admin/pre2011-arv-correction";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import { WARDS } from "@/lib/new-holding-api";
 import {
@@ -379,7 +380,7 @@ function EntryCard({ e, role, onDone }: { e: Pre2011Entry; role: string; onDone:
 
 export default function Pre2011ArvPage() {
   const admin = useAdminGuard();
-  const [tab, setTab] = useState<"entries" | "worklist" | "enter">("entries");
+  const [tab, setTab] = useState<"entries" | "worklist" | "enter" | "correction">("entries");
   const [status, setStatus] = useState<"pending" | "approved" | "rejected" | "reverted" | "">("pending");
   const [entries, setEntries] = useState<Pre2011Entry[] | null>(null);
   const [ward, setWard] = useState("");
@@ -392,6 +393,8 @@ export default function Pre2011ArvPage() {
 
   useEffect(() => {
     if (admin?.role === "tax_daroga" && new URLSearchParams(window.location.search).get("holding")) setTab("enter");
+    // The Commissioner approves corrections only - open there.
+    if (admin?.role === "commissioner" || new URLSearchParams(window.location.search).get("tab") === "correction") setTab("correction");
   }, [admin]);
 
   function loadEntries() {
@@ -427,6 +430,7 @@ export default function Pre2011ArvPage() {
     { id: "entries" as const, label: isCm ? "Entries to approve" : "Entries" },
     { id: "worklist" as const, label: "Holdings needing pre-2011 ARV" },
     ...(isTd ? [{ id: "enter" as const, label: "Enter ARV" }] : []),
+    { id: "correction" as const, label: "Pre-2011 ARV correction" },
   ];
 
   return (
@@ -461,6 +465,8 @@ export default function Pre2011ArvPage() {
             </button>
           ))}
         </div>
+
+        {tab === "correction" && <Pre2011ArvCorrectionTab role={admin.role} />}
 
         {tab === "enter" && isTd && (
           <EntryForm

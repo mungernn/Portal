@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchCorrections } from "@/lib/pre2011-arv-api";
 import { getAdminToken } from "@/lib/admin-auth";
 import { fetchPropertySurveyCounts } from "@/lib/operator-api";
 import { useEffect, useState } from "react";
@@ -97,6 +98,8 @@ export default function AdminDashboardPage() {
   const [kycPending, setKycPending] = useState<number | null>(null);
   // Property Survey Worklist: holdings for the Tax Surveyor to survey (his wards) / surveys waiting for the Tax Daroga.
   const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
+  // Pre-2011 ARV corrections waiting for the Municipal Commissioner (lights the Property Records group).
+  const [arvCorrectionPending, setArvCorrectionPending] = useState<number | null>(null);
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
   const [resolutionsWaiting, setResolutionsWaiting] = useState<number | null>(null);
   const [alreadyRegisteredPending, setAlreadyRegisteredPending] = useState<number | null>(null);
@@ -180,6 +183,11 @@ export default function AdminDashboardPage() {
       fetchSettlementPendingCount()
         .then(setHistoricalPending)
         .catch(() => setHistoricalPending(null));
+    }
+    if (admin.role === "commissioner") {
+      fetchCorrections("pending")
+        .then((r) => setArvCorrectionPending(r.pending))
+        .catch(() => setArvCorrectionPending(null));
     }
     if (admin.role === "tax_surveyor" || admin.role === "tax_daroga") {
       fetchPropertySurveyCounts(getAdminToken())
@@ -812,7 +820,7 @@ export default function AdminDashboardPage() {
                 )}
               </DashboardGroup>
 
-              <DashboardGroup id="property-records" title="Property Records" description="Manage properties, property-wise report, uploaded holdings, disputed holdings, field survey flags, all property changes, old holding rows, pre-2011 ARV entry and discrepancy approvals." icon={<ClipboardCheck className="h-6 w-6" strokeWidth={1.8} />} highlight={(myDiscrepancyPendingCount ?? 0) > 0 || (solidWastePendingCount ?? 0) > 0 || (migDesk && (migPending ?? 0) > 0)}>
+              <DashboardGroup id="property-records" title="Property Records" description="Manage properties, property-wise report, uploaded holdings, disputed holdings, field survey flags, all property changes, old holding rows, pre-2011 ARV entry and discrepancy approvals." icon={<ClipboardCheck className="h-6 w-6" strokeWidth={1.8} />} highlight={(myDiscrepancyPendingCount ?? 0) > 0 || (solidWastePendingCount ?? 0) > 0 || (migDesk && (migPending ?? 0) > 0) || (arvCorrectionPending ?? 0) > 0}>
                 {showRenumberHolding && (
                   <Link href="/admin/properties-manage" className={cardClass}>
                     <span className={iconWrapClass}>

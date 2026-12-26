@@ -106,3 +106,99 @@ export const revertEntry = (id: string, comment: string) =>
   call<{ reverted: boolean; from: string }>(`/entries/${id}/revert`, { method: "POST", body: JSON.stringify({ comment }) }, "Could not revert.");
 export const ROLE_NAME: Record<string, string> = { city_manager: "City Manager", deputy_commissioner: "DMC", commissioner: "Municipal Commissioner" };
 export const rejectEntry = (id: string, reason: string) => call(`/entries/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }, "Could not reject.");
+
+// ---- Pre-2011 ARV correction (migration 226): Tax Daroga enters with office order + demand register proofs; Commissioner approves ----
+export interface CorrectionPeriod {
+  period: string;
+  ratePercent: number;
+  startYear: number;
+  closingYear: number;
+  years: number;
+  currentArv: number | null;
+  currentAnnualTax: number | null;
+  pendingYears: number;
+}
+export interface CorrectionLine {
+  period: string;
+  oldArv: number | null;
+  oldAnnualTax: number | null;
+  newArv: number;
+  newRatePercent: number;
+  newAnnualTax: number;
+  startYear: number;
+  closingYear: number;
+  years: number;
+  oldTotal: number | null;
+  newTotal: number;
+  pendingYears: number;
+  pendingChange: number;
+}
+export interface Correction {
+  id: number;
+  holding_no: string;
+  owner_name: string;
+  ward: string | null;
+  lines: CorrectionLine[];
+  basis: string;
+  office_order_no: string;
+  office_order_date: string;
+  status: "pending" | "approved" | "rejected";
+  entered_by_name: string;
+  entered_at: string;
+  decided_by_name: string | null;
+  decided_at: string | null;
+  decision_remarks: string | null;
+  proofs: { id: number; kind: "office_order" | "demand_register"; fileName: string; mimeType: string; size: number }[] | null;
+}
+export interface CorrectionLookup {
+  holding: {
+    holdingNo: string;
+    ownerName: string;
+    ward: string | null;
+    address: string | null;
+    oldHoldingNo: string | null;
+    holdingCreationYear: string | null;
+    taxPaidTillYear: string | null;
+  };
+  periods: CorrectionPeriod[];
+  pending: Correction | null;
+  history: Correction[];
+}
+export interface ProofUpload {
+  base64: string;
+  mimeType: string;
+  fileName: string;
+}
+
+export const fetchCorrectionHolding = (holdingNo: string) =>
+  call<CorrectionLookup>(`/corrections/holding/${encodeURIComponent(holdingNo.trim())}`, {}, "Could not find the holding.");
+export const fetchCorrections = (status?: string) =>
+  call<{ corrections: Correction[]; pending: number }>(`/corrections${status ? `?status=${status}` : ""}`, {}, "Could not load the corrections.");
+export const submitCorrection = (body: {
+  holdingNo: string;
+  lines: { period: string; newArv: number }[];
+  basis: string;
+  officeOrderNo: string;
+  officeOrderDate: string;
+  officeOrder: ProofUpload;
+  demandRegister: ProofUpload;
+}) => call<{ id: number }>("/corrections", { method: "POST", body: JSON.stringify(body) }, "Could not submit the correction.");
+export const approveCorrection = (id: number, remarks: string) =>
+  call<{ approved: boolean; noticesClosed: number }>(`/corrections/${id}/approve`, { method: "POST", body: JSON.stringify({ remarks }) }, "Could not approve.");
+export const rejectCorrection = (id: number, reason: string) =>
+  call<{ rejected: boolean }>(`/corrections/${id}/reject`, { method: "POST", body: JSON.stringify({ reason }) }, "Could not reject.");
+
+/** Opens a proof (PDF / photo) in a new tab - it needs the login token, so it is fetched first. */
+export async function openCorrectionProof(id: number): Promise<void> {
+  const token = getAdminToken();
+  if (!token) throw new Error("Not logged in - please log in again.");
+  const win = window.open("", "_blank");
+  const res = await fetch(`${API_BASE_URL}/admin/pre2011-arv/corrections/proofs/${id}`, { headers: { Authorization: `Bearer ${token}` } });
+  if (!res.ok) {
+    win?.close();
+    throw new Error("Could not open the proof.");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (win) win.location.href = url;
+  else window.location.href = url;
+}
