@@ -83,6 +83,16 @@ export interface FaceEnrolmentStatus {
 export const fetchWardFaceEnrolments = (wardId: number, type: FacePersonType = "staff") =>
   call<{ staff: FaceEnrolmentStatus[] }>("GET", `/attendance/face/ward/${wardId}/enrolments?type=${type}`).then((r) => r.staff);
 
+/** A vehicle crew member (driver / assistant) with the vehicle and ward - the all-vehicles registration list. */
+export interface VehicleCrewEnrolment extends FaceEnrolmentStatus {
+  ward: string | null;
+  wardId: number;
+  vehicleNumber: string | null;
+  vehicleLabel: string | null;
+}
+export const fetchVehicleCrewEnrolments = (type: "driver" | "assistant") =>
+  call<{ staff: VehicleCrewEnrolment[]; enrolled: number; total: number }>("GET", `/attendance/face/vehicles/enrolments?type=${type}`);
+
 export const removeFaceEnrolment = (staffId: number, type: FacePersonType = "staff") =>
   call<{ removed: true }>("DELETE", `/attendance/face/enrolment/${staffId}?type=${type}`);
 

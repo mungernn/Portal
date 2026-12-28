@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Loader2, LogIn, LogOut, UserX, Users, BookOpen } from "lucide-react";
+import { AlertCircle, Loader2, LogIn, LogOut, UserX, Users, BookOpen, ScanFace } from "lucide-react";
 import { AttendanceHeader } from "@/components/attendance/attendance-header";
 import { FaceCaptureDialog } from "@/components/attendance/face-capture-dialog";
 import { fetchFaceConfig } from "@/lib/face-attendance-api";
@@ -192,6 +192,12 @@ export default function DriverSupervisorAttendancePage() {
               <BookOpen className="h-4 w-4" />
               {s.vehicleLogbook}
             </Link>
+            {faceEnabled && user.role === "driver_supervisor" && (
+              <Link href="/attendance/face-attendance" className="inline-flex items-center gap-1.5 text-sm font-medium text-nnm-blue hover:underline">
+                <ScanFace className="h-4 w-4" />
+                Register faces / चेहरा दर्ज करें
+              </Link>
+            )}
           </div>
         </div>
         <p className="mb-6 text-sm text-slate-500">{s.subtitle}</p>

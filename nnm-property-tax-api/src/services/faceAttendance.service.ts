@@ -1,3 +1,4 @@
+import { isTotoLabel } from "../utils/totoVehicle";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -41,7 +42,8 @@ export const FACE_MARK_ROLES: AttendanceRole[] = ["jamadar", "driver_supervisor"
 export type PersonType = "staff" | "driver" | "assistant";
 export const PERSON_TYPES: PersonType[] = ["staff", "driver", "assistant"];
 const PERSON_LABEL: Record<PersonType, string> = { staff: "worker", driver: "driver", assistant: "assistant" };
-export const FACE_ENROL_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin"];
+/** Who registers faces. The Driver Supervisor registers drivers and assistants only - those he marks (his ward, not Toto). */
+export const FACE_ENROL_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin", "driver_supervisor"];
 export const FACE_REVIEW_ROLES: AttendanceRole[] = ["apswmo", "sanitation_prabhari", "attendance_admin"];
 
 const CHALLENGE_TTL_MS = 2 * 60 * 1000;
@@ -107,12 +109,13 @@ async function loadPerson(user: AttendanceTokenPayload, type: PersonType, id: nu
   if (type === "driver") {
     const d = await fieldDriverRepository.findById(id);
     if (!d || !d.active) throw ApiError.notFound("Driver not found.");
-    if (!forEnrol) await assertDriverAccess(user, d);
+    // Marking - and the Driver Supervisor's registration - follow the driver marking rules.
+    if (!forEnrol || user.role === "driver_supervisor") await assertDriverAccess(user, d);
     return { id, name: d.name, ward_id: d.ward_id === null ? null : Number(d.ward_id), suspended: false };
   }
   const a = await fieldAssistantRepository.findById(id);
   if (!a || !a.active) throw ApiError.notFound("Assistant not found.");
-  if (!forEnrol) await assertAssistantAccess(user, a);
+  if (!forEnrol || user.role === "driver_supervisor") await assertAssistantAccess(user, a);
   return { id, name: a.name, ward_id: a.ward_id === null ? null : Number(a.ward_id), suspended: false };
 }
 
@@ -513,6 +516,11 @@ function enrolFrameProblem(f: FaceResult): string | null {
 
 export async function removeEnrolment(user: AttendanceTokenPayload, staffId: number, type: PersonType = "staff") {
   if (!FACE_ENROL_ROLES.includes(user.role)) throw new ApiError(403, "Your login cannot remove face enrolments.");
+  await loadPerson(user, type, staffId, true).catch((err) => {
+    // A person who has left can still have the enrolment removed; a person outside the officer's charge cannot.
+    if (err instanceof ApiError && err.statusCode === 404) return;
+    throw err;
+  });
   const e = await activeEnrolment(staffId, type);
   if (!e) throw ApiError.notFound(`No face enrolled for this ${PERSON_LABEL[type]}.`);
   await pool.query(`UPDATE face_enrolments SET active = FALSE, removed_at = now(), removed_by_username = $2 WHERE id = $1`, [e.id, user.username]);
@@ -534,6 +542,54 @@ export async function wardEnrolmentStatus(wardId: number, type: PersonType = "st
     [wardId, type],
   );
   return rows;
+}
+
+/**
+ * Every vehicle's drivers (or assistants), across all wards, with the vehicle and whether the face is registered - for
+ * registering the crews of all vehicles in one list. The Driver Supervisor gets those he marks (his ward, not Toto).
+ */
+export async function vehicleCrewEnrolmentStatus(user: AttendanceTokenPayload, type: "driver" | "assistant") {
+  const crew =
+    type === "driver"
+      ? `SELECT p.id, p.name, p.name_hi, p.ward_id, p.active, a.vehicle_number, a.label FROM field_drivers p LEFT JOIN assets a ON a.id = p.asset_id`
+      : `SELECT p.id, p.name, p.name_hi, p.ward_id, p.active, a.vehicle_number, a.label
+           FROM field_assistants p LEFT JOIN field_drivers dr ON dr.id = p.driver_id LEFT JOIN assets a ON a.id = dr.asset_id`;
+  const args: unknown[] = [type];
+  let scope = "";
+  if (user.role === "driver_supervisor") {
+    args.push(user.wardId ?? -1);
+    scope = `AND c.ward_id = $${args.length}`;
+  }
+  const { rows } = await pool.query<{
+    staffId: number;
+    personType: PersonType;
+    name: string;
+    nameHi: string | null;
+    ward: string | null;
+    wardId: number;
+    vehicleNumber: string | null;
+    vehicleLabel: string | null;
+    enrolledAt: string | null;
+    enrolledBy: string | null;
+    lookAlike: unknown;
+  }>(
+    `WITH c AS (${crew})
+     SELECT c.id::int AS "staffId", $1::varchar AS "personType", c.name, c.name_hi AS "nameHi", w.ward_name AS ward, c.ward_id::int AS "wardId",
+            c.vehicle_number AS "vehicleNumber", c.label AS "vehicleLabel", e.enrolled_at AS "enrolledAt", e.enrolled_by_username AS "enrolledBy",
+            CASE WHEN e.duplicate_of_staff_id IS NOT NULL THEN json_build_object(
+              'staffId', e.duplicate_of_staff_id::int, 'personType', COALESCE(e.duplicate_of_person_type, 'staff'), 'name', d.name, 'ward', dw.ward_name,
+              'similarity', e.duplicate_similarity::float, 'reason', e.duplicate_reason) END AS "lookAlike"
+       FROM c
+       LEFT JOIN attendance_wards w ON w.id = c.ward_id
+       LEFT JOIN face_enrolments e ON e.person_type = $1 AND e.staff_id = c.id AND e.active
+       LEFT JOIN face_people d ON d.person_type = COALESCE(e.duplicate_of_person_type, 'staff') AND d.id = e.duplicate_of_staff_id
+       LEFT JOIN attendance_wards dw ON dw.id = d.ward_id
+      WHERE c.active ${scope}
+      ORDER BY c.vehicle_number NULLS LAST, c.name`,
+    args,
+  );
+  const list = user.role === "driver_supervisor" ? rows.filter((r) => !isTotoLabel(r.vehicleLabel)) : rows;
+  return { staff: list, enrolled: list.filter((r) => r.enrolledAt).length, total: list.length };
 }
 
 export async function enrolmentPhoto(staffId: number, type: PersonType = "staff") {

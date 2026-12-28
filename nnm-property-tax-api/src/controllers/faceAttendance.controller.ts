@@ -13,6 +13,7 @@ import {
   punchPhoto,
   removeEnrolment,
   reviewPunch,
+  vehicleCrewEnrolmentStatus,
   wardEnrolmentStatus,
 } from "../services/faceAttendance.service";
 
@@ -72,7 +73,14 @@ export const deleteFaceEnrolment = asyncHandler(async (req: Request, res: Respon
 export const getWardFaceEnrolments = asyncHandler(async (req: Request, res: Response) => {
   const p = idParam.safeParse({ id: req.params.wardId });
   if (!p.success) throw ApiError.badRequest("Invalid ward id");
+  if (req.attendanceUser!.role === "driver_supervisor" && typeOf(req) === "staff") throw new ApiError(403, "The Driver Supervisor registers drivers and assistants only.");
   res.json({ staff: await wardEnrolmentStatus(p.data.id, typeOf(req)) });
+});
+
+/** GET /attendance/face/vehicles/enrolments?type=driver|assistant - every vehicle's drivers / assistants and their registration. */
+export const getVehicleCrewEnrolments = asyncHandler(async (req: Request, res: Response) => {
+  const t = req.query.type === "assistant" ? "assistant" : "driver";
+  res.json(await vehicleCrewEnrolmentStatus(req.attendanceUser!, t));
 });
 
 export const getFaceEnrolmentPhoto = asyncHandler(async (req: Request, res: Response) => {

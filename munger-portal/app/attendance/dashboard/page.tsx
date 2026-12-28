@@ -126,7 +126,7 @@ const STRINGS = {
   },
 };
 
-const FACE_ROLES = ["sanitation_prabhari", "apswmo", "attendance_admin"];
+const FACE_ROLES = ["sanitation_prabhari", "apswmo", "attendance_admin", "driver_supervisor"];
 
 // Project engineers - also the older fleet / street light / pyau JE and AE logins (they are the Mechanical JE / AE there).
 const ENGINEER_PROJECT_ROLES = [

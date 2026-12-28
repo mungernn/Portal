@@ -23,17 +23,20 @@ import {
   fetchFaceReview,
   fetchFaceSummary,
   fetchPunchPhotos,
+  fetchVehicleCrewEnrolments,
   fetchWardFaceEnrolments,
   removeFaceEnrolment,
   reviewFacePunch,
   type FaceEnrolmentStatus,
+  type VehicleCrewEnrolment,
   type FacePersonType,
   type FaceReviewEntry,
   type FaceSummaryWard,
 } from "@/lib/face-attendance-api";
 
 const MARK_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin"];
-const ENROL_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin"];
+// The Driver Supervisor registers drivers and assistants (the vehicles he marks).
+const ENROL_ROLES: AttendanceRole[] = ["sanitation_prabhari", "apswmo", "attendance_admin", "driver_supervisor"];
 const REVIEW_ROLES: AttendanceRole[] = ["apswmo", "sanitation_prabhari", "attendance_admin"];
 
 type Tab = "mark" | "enrol" | "review" | "summary";
@@ -208,12 +211,13 @@ export default function FaceAttendancePage() {
             {wardId && <MarkTab wardId={wardId} faceOn={enabled === true} s={s} nameOf={nameOf} />}
           </>
         )}
-        {tab === "enrol" && (
-          <>
-            {wardPicker}
-            {wardId && enabled && <EnrolTab wardId={wardId} s={s} nameOf={nameOf} />}
-          </>
-        )}
+        {tab === "enrol" &&
+          enabled &&
+          (user.role === "driver_supervisor" ? (
+            <EnrolTab wardId={null} wardPicker={null} supervisor s={s} nameOf={nameOf} />
+          ) : (
+            <EnrolTab wardId={wardId} wardPicker={wardPicker} s={s} nameOf={nameOf} />
+          ))}
         {tab === "review" && <ReviewTab s={s} username={user.username} />}
         {tab === "summary" && <SummaryTab s={s} />}
       </main>
@@ -370,20 +374,45 @@ const PERSON_GROUPS: { type: FacePersonType; en: string; hi: string }[] = [
   { type: "assistant", en: "Assistants", hi: "सहायक" },
 ];
 
-function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf }) {
+function EnrolTab({
+  wardId,
+  wardPicker,
+  supervisor,
+  s,
+  nameOf,
+}: {
+  wardId: number | null;
+  wardPicker: React.ReactNode;
+  /** Driver Supervisor: drivers / assistants of the vehicles he marks, no ward choice. */
+  supervisor?: boolean;
+  s: S;
+  nameOf: NameOf;
+}) {
   // Safai staff, drivers or their assistants (Dec 2026).
-  const [group, setGroup] = useState<FacePersonType>("staff");
+  const [group, setGroup] = useState<FacePersonType>(supervisor ? "driver" : "staff");
+  // Drivers / assistants: every vehicle in one list (default), or one ward.
+  const [allVehicles, setAllVehicles] = useState(true);
+  const [search, setSearch] = useState("");
+  const [onlyPending, setOnlyPending] = useState(false);
   const hindi = s.enrol !== STRINGS.en.enrol;
-  const [rows, setRows] = useState<FaceEnrolmentStatus[] | null>(null);
+  const vehicleMode = group !== "staff" && (allVehicles || !!supervisor);
+  const [rows, setRows] = useState<(FaceEnrolmentStatus & Partial<VehicleCrewEnrolment>)[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enrolFor, setEnrolFor] = useState<FaceEnrolmentStatus | null>(null);
   const [photo, setPhoto] = useState<{ name: string; src: string | null } | null>(null);
 
   const load = useCallback(() => {
+    if (group !== "staff" && (allVehicles || supervisor)) {
+      fetchVehicleCrewEnrolments(group as "driver" | "assistant")
+        .then((r) => setRows(r.staff))
+        .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      return;
+    }
+    if (!wardId) return setRows([]);
     fetchWardFaceEnrolments(wardId, group)
       .then(setRows)
       .catch((e) => setError(e instanceof Error ? e.message : String(e)));
-  }, [wardId, group]);
+  }, [wardId, group, allVehicles, supervisor]);
   useEffect(() => {
     setRows(null);
     load();
@@ -400,8 +429,9 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
   }
 
   const groupPicker = (
-    <div className="mb-3 flex flex-wrap gap-2">
-      {PERSON_GROUPS.map((g) => (
+    <>
+      <div className="mb-3 flex flex-wrap gap-2">
+      {PERSON_GROUPS.filter((g) => !supervisor || g.type !== "staff").map((g) => (
         <button
           key={g.type}
           type="button"
@@ -414,7 +444,40 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
           {hindi ? g.hi : g.en}
         </button>
       ))}
-    </div>
+      </div>
+      {group !== "staff" && !supervisor && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {([true, false] as const).map((v) => (
+            <button
+              key={String(v)}
+              type="button"
+              onClick={() => {
+                setRows(null);
+                setAllVehicles(v);
+              }}
+              className={`rounded-md px-3 py-1 text-xs font-semibold ${allVehicles === v ? "bg-nnm-blue text-white" : "border border-slate-300 bg-white text-slate-700"}`}
+            >
+              {v ? (hindi ? "सभी वाहन" : "All vehicles") : hindi ? "एक वार्ड" : "One ward"}
+            </button>
+          ))}
+        </div>
+      )}
+      {!vehicleMode && wardPicker}
+      {vehicleMode && (
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={hindi ? "नाम / वाहन संख्या / वार्ड" : "Name / vehicle number / ward"}
+            className="w-64 rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm"
+          />
+          <label className="flex items-center gap-1.5 text-xs text-slate-700">
+            <input type="checkbox" checked={onlyPending} onChange={(e) => setOnlyPending(e.target.checked)} />
+            {hindi ? "केवल जिनका चेहरा दर्ज नहीं" : "Only those not yet registered"}
+          </label>
+        </div>
+      )}
+    </>
   );
   if (!rows)
     return (
@@ -423,19 +486,31 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
         <Loader2 className="h-5 w-5 animate-spin text-slate-400" />
       </>
     );
+  if (!vehicleMode && !wardId) return <>{groupPicker}</>;
   const done = rows.filter((r) => r.enrolledAt).length;
+  const needle = search.trim().toLowerCase();
+  const shown = rows.filter(
+    (r) => (!onlyPending || !r.enrolledAt) && (!needle || [r.name, r.nameHi, r.vehicleNumber, r.ward].some((v) => (v ?? "").toLowerCase().includes(needle))),
+  );
   return (
     <>
       {groupPicker}
       <ErrorBox text={error} />
       <p className="mb-3 text-sm text-slate-600">
         <b>{done}</b> / {rows.length} {s.enrolledCount}
+        {vehicleMode && (hindi ? " (सभी वाहन)" : " (all vehicles)")}
       </p>
+      {shown.length === 0 && <p className="mb-3 text-sm text-slate-400">{s.nothing}</p>}
       <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-        {rows.map((r) => (
+        {shown.map((r) => (
           <div key={r.staffId} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <div className="font-semibold text-slate-900">{nameOf(r.name, r.nameHi)}</div>
+              {vehicleMode && (
+                <div className="text-xs text-slate-600">
+                  {hindi ? "वाहन" : "Vehicle"}: <b>{r.vehicleNumber || r.vehicleLabel || "-"}</b> · {r.ward ?? "-"}
+                </div>
+              )}
               <div className="text-xs text-slate-500">
                 {r.enrolledAt ? (
                   <span className="inline-flex items-center gap-1 text-green-700">
@@ -458,12 +533,14 @@ function EnrolTab({ wardId, s, nameOf }: { wardId: number; s: S; nameOf: NameOf 
               </button>
               {r.enrolledAt && (
                 <>
-                  <button
-                    onClick={async () => setPhoto({ name: r.name, src: (await fetchEnrolmentPhoto(r.staffId, group)).photo })}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600"
-                  >
-                    <Eye className="h-3.5 w-3.5" /> {s.view}
-                  </button>
+                  {!supervisor && (
+                    <button
+                      onClick={async () => setPhoto({ name: r.name, src: (await fetchEnrolmentPhoto(r.staffId, group)).photo })}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600"
+                    >
+                      <Eye className="h-3.5 w-3.5" /> {s.view}
+                    </button>
+                  )}
                   <button onClick={() => remove(r)} className="inline-flex items-center gap-1.5 rounded-md border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-600">
                     <Trash2 className="h-3.5 w-3.5" /> {s.remove}
                   </button>

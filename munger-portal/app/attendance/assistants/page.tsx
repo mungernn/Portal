@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, Loader2, LogIn, LogOut, UserX, Truck } from "lucide-react";
+import { AlertCircle, Loader2, LogIn, LogOut, UserX, Truck, ScanFace } from "lucide-react";
 import { AttendanceHeader } from "@/components/attendance/attendance-header";
 import { FaceCaptureDialog } from "@/components/attendance/face-capture-dialog";
 import { fetchFaceConfig } from "@/lib/face-attendance-api";
@@ -118,10 +118,18 @@ export default function DriverSupervisorAssistantAttendancePage() {
       <main className="mx-auto max-w-3xl px-6 py-10">
         <div className="mb-1 flex items-center justify-between">
           <h1 className="text-2xl font-semibold text-slate-900">Today&apos;s Assistant Attendance - {user.wardName}</h1>
-          <Link href="/attendance/drivers" className="inline-flex items-center gap-1.5 text-sm font-medium text-nnm-blue hover:underline">
-            <Truck className="h-4 w-4" />
-            Driver Attendance
-          </Link>
+          <div className="flex items-center gap-4">
+            <Link href="/attendance/drivers" className="inline-flex items-center gap-1.5 text-sm font-medium text-nnm-blue hover:underline">
+              <Truck className="h-4 w-4" />
+              Driver Attendance
+            </Link>
+            {faceEnabled && user.role === "driver_supervisor" && (
+              <Link href="/attendance/face-attendance" className="inline-flex items-center gap-1.5 text-sm font-medium text-nnm-blue hover:underline">
+                <ScanFace className="h-4 w-4" />
+                Register faces
+              </Link>
+            )}
+          </div>
         </div>
         <p className="mb-6 text-sm text-slate-500">Mark each assistant in as they arrive, or mark them absent.</p>
 

@@ -110,6 +110,7 @@ import {
   postFaceEnrol,
   deleteFaceEnrolment,
   getWardFaceEnrolments,
+  getVehicleCrewEnrolments,
   getFaceEnrolmentPhoto,
   getFaceReview,
   getFacePunchPhoto,
@@ -331,6 +332,7 @@ attendanceRouter.post("/face/enrol", requireAttendanceRole(FACE_ENROL_ROLES), po
 attendanceRouter.delete("/face/enrolment/:staffId", requireAttendanceRole(FACE_ENROL_ROLES), deleteFaceEnrolment);
 attendanceRouter.get("/face/enrolment/:staffId/photo", requireAttendanceRole(FACE_REVIEW_ROLES), getFaceEnrolmentPhoto);
 attendanceRouter.get("/face/ward/:wardId/enrolments", requireAttendanceRole(FACE_ENROL_ROLES), getWardFaceEnrolments);
+attendanceRouter.get("/face/vehicles/enrolments", requireAttendanceRole(FACE_ENROL_ROLES), getVehicleCrewEnrolments);
 attendanceRouter.get("/face/review", requireAttendanceRole(FACE_REVIEW_ROLES), getFaceReview);
 attendanceRouter.get("/face/review/:id/photo", requireAttendanceRole(FACE_REVIEW_ROLES), getFacePunchPhoto);
 attendanceRouter.post("/face/review/:id", requireAttendanceRole(FACE_REVIEW_ROLES), postFaceReview);
