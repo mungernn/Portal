@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchTransfers } from "@/lib/receipt-transfer-api";
+import { fetchRequests as fetchGisRequests } from "@/lib/gis-mapping-api";
 import { fetchCorrections } from "@/lib/pre2011-arv-api";
 import { getAdminToken } from "@/lib/admin-auth";
 import { fetchPropertySurveyCounts } from "@/lib/operator-api";
@@ -101,6 +102,8 @@ export default function AdminDashboardPage() {
   const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
   // Pre-2011 ARV corrections waiting for the Municipal Commissioner (lights the Property Records group).
   const [arvCorrectionPending, setArvCorrectionPending] = useState<number | null>(null);
+  // Parcel / building mappings waiting for the Assistant Architect.
+  const [gisPending, setGisPending] = useState<number | null>(null);
   // Receipt transfers waiting for the Municipal Commissioner.
   const [receiptTransferPending, setReceiptTransferPending] = useState<number | null>(null);
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
@@ -186,6 +189,11 @@ export default function AdminDashboardPage() {
       fetchSettlementPendingCount()
         .then(setHistoricalPending)
         .catch(() => setHistoricalPending(null));
+    }
+    if (admin.role === "assistant_architect") {
+      fetchGisRequests("pending", "", 1)
+        .then((r) => setGisPending(r.pending))
+        .catch(() => setGisPending(null));
     }
     if (admin.role === "commissioner") {
       fetchTransfers("pending")
@@ -1642,6 +1650,26 @@ export default function AdminDashboardPage() {
                     </span>
                     <h3 className="mb-1.5 text-base font-semibold text-slate-900">Assign Holding Coordinates</h3>
                     <p className="text-sm text-slate-500">Search a holding and capture its GPS point or boundary polygon.</p>
+                  </Link>
+                )}
+                {["assistant_town_planning_supervisor", "assistant_architect", "commissioner", "deputy_commissioner", "city_manager"].includes(admin.role) && (
+                  <Link href="/admin/gis-mapping" className={cardClass}>
+                    <span className={iconWrapClass}>
+                      <MapIcon className="h-6 w-6" strokeWidth={1.8} />
+                    </span>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                      GIS Holding Mapping
+                      {admin.role === "assistant_architect" && gisPending ? (
+                        <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{gisPending}</span>
+                      ) : null}
+                    </h3>
+                    <p className="text-sm text-slate-500">
+                      {admin.role === "assistant_town_planning_supervisor"
+                        ? "Map parcels and buildings of your wards to holding numbers."
+                        : admin.role === "assistant_architect"
+                          ? "Approve parcel and building mappings sent by the ATPS; upload the base map."
+                          : "Base map parcels and buildings mapped to holdings, ward-wise progress."}
+                    </p>
                   </Link>
                 )}
                 {showGisMap && (

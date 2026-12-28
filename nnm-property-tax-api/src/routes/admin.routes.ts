@@ -1,3 +1,4 @@
+import * as gisCtl from "../controllers/gisMapping.controller";
 import { getTransfers, postTransfer, postTransferApprove, postTransferPreview, postTransferReject } from "../controllers/receiptTransfer.controller";
 import {
   getCorrectionHolding,
@@ -1240,6 +1241,29 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// GIS base map polygons mapped to holdings (migration 229): upload by Commissioner / Assistant Architect, mapping by the
+// ward's ATPS, approval by the Assistant Architect.
+{
+  const GIS_VIEW = ["assistant_town_planning_supervisor", "assistant_architect", "commissioner", "deputy_commissioner", "city_manager"] as const;
+  const ATPS = "assistant_town_planning_supervisor";
+  adminRouter.get("/gis/imports", requireAdminRole("commissioner", "assistant_architect"), gisCtl.getGisImports);
+  adminRouter.post("/gis/imports", requireAdminRole("commissioner", "assistant_architect"), gisCtl.postGisImportStart);
+  adminRouter.post("/gis/imports/:id/batch", requireAdminRole("commissioner", "assistant_architect"), gisCtl.postGisImportBatch);
+  adminRouter.post("/gis/imports/:id/finish", requireAdminRole("commissioner", "assistant_architect"), gisCtl.postGisImportFinish);
+  adminRouter.get("/gis/my-wards", requireAdminRole(...GIS_VIEW), gisCtl.getGisMyWards);
+  adminRouter.get("/gis/wards/:ward/polygons", requireAdminRole(...GIS_VIEW), gisCtl.getGisWardPolygons);
+  adminRouter.get("/gis/search", requireAdminRole(...GIS_VIEW), gisCtl.getGisSearch);
+  adminRouter.get("/gis/holdings/:holdingNo", requireAdminRole(...GIS_VIEW), gisCtl.getGisHolding);
+  adminRouter.post("/gis/polygons/:id/map", requireAdminRole(ATPS), gisCtl.postGisMap);
+  adminRouter.post("/gis/polygons/:id/unmap", requireAdminRole(ATPS), gisCtl.postGisUnmap);
+  adminRouter.post("/gis/polygons/:id/floor-copy", requireAdminRole(ATPS), gisCtl.postGisFloorCopy);
+  adminRouter.delete("/gis/polygons/:id", requireAdminRole(ATPS), gisCtl.deleteGisFloorCopy);
+  adminRouter.get("/gis/requests", requireAdminRole(...GIS_VIEW), gisCtl.getGisRequests);
+  adminRouter.post("/gis/requests/decide", requireAdminRole("assistant_architect"), gisCtl.postGisDecide);
+  adminRouter.post("/gis/requests/:id/withdraw", requireAdminRole(ATPS), gisCtl.postGisWithdraw);
+  adminRouter.get("/gis/atps", requireAdminRole("commissioner", "assistant_architect"), gisCtl.getGisAtps);
+  adminRouter.post("/gis/atps/:username/wards", requireAdminRole("commissioner"), gisCtl.postGisAtpsWards);
+}
 // Receipt transfer to the correct holding (migration 228): Tax Daroga enters, Municipal Commissioner approves.
 adminRouter.get("/receipt-transfers", requireAdminRole("tax_daroga", "commissioner", "city_manager", "deputy_commissioner"), getTransfers);
 adminRouter.post("/receipt-transfers/preview", requireAdminRole("tax_daroga"), postTransferPreview);
