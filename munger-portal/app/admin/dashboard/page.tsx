@@ -1,5 +1,6 @@
 "use client";
 
+import { fetchTransfers } from "@/lib/receipt-transfer-api";
 import { fetchCorrections } from "@/lib/pre2011-arv-api";
 import { getAdminToken } from "@/lib/admin-auth";
 import { fetchPropertySurveyCounts } from "@/lib/operator-api";
@@ -100,6 +101,8 @@ export default function AdminDashboardPage() {
   const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
   // Pre-2011 ARV corrections waiting for the Municipal Commissioner (lights the Property Records group).
   const [arvCorrectionPending, setArvCorrectionPending] = useState<number | null>(null);
+  // Receipt transfers waiting for the Municipal Commissioner.
+  const [receiptTransferPending, setReceiptTransferPending] = useState<number | null>(null);
   const [historicalPending, setHistoricalPending] = useState<number | null>(null);
   const [resolutionsWaiting, setResolutionsWaiting] = useState<number | null>(null);
   const [alreadyRegisteredPending, setAlreadyRegisteredPending] = useState<number | null>(null);
@@ -183,6 +186,11 @@ export default function AdminDashboardPage() {
       fetchSettlementPendingCount()
         .then(setHistoricalPending)
         .catch(() => setHistoricalPending(null));
+    }
+    if (admin.role === "commissioner") {
+      fetchTransfers("pending")
+        .then((r) => setReceiptTransferPending(r.pending))
+        .catch(() => setReceiptTransferPending(null));
     }
     if (admin.role === "commissioner") {
       fetchCorrections("pending")
@@ -658,6 +666,26 @@ export default function AdminDashboardPage() {
                     {admin.role === "tax_daroga"
                       ? "For a holding, compare imported and present survey figures for unpaid previous years, and choose which one the demand uses."
                       : "For a holding, see the imported and present survey figures for unpaid previous years and which one is charged."}
+                  </p>
+                </Link>
+              )}
+              {["commissioner", "deputy_commissioner", "city_manager", "tax_daroga"].includes(admin.role) && (
+                <Link href="/admin/receipt-transfers" className={deskCardClass(admin.role === "commissioner" ? receiptTransferPending : null)}>
+                  <span className={deskIconWrapClass(admin.role === "commissioner" ? receiptTransferPending : null)}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                    Receipt Transfer
+                    {admin.role === "commissioner" && receiptTransferPending ? (
+                      <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{receiptTransferPending}</span>
+                    ) : null}
+                  </h3>
+                  <p className="text-sm text-slate-500">
+                    {admin.role === "tax_daroga"
+                      ? "Payment taken against a wrong holding number: move the same receipt to the correct holding."
+                      : admin.role === "commissioner"
+                        ? "Approve moving a receipt taken against a wrong holding number to the correct holding."
+                        : "Receipts moved from a wrongly entered holding to the correct one."}
                   </p>
                 </Link>
               )}

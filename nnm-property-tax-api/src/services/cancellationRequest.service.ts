@@ -91,7 +91,7 @@ export async function listCancellationRequests(status?: "pending" | "approved" |
  * year before the earliest period the receipt covered (its earliest
  * arrear period, or the notice's own year when no arrears were paid).
  */
-function taxPaidTillYearBefore(txn: TransactionRow, noticeAssessmentYear: string): string | null {
+export function taxPaidTillYearBefore(txn: TransactionRow, noticeAssessmentYear: string): string | null {
   if (txn.previous_tax_paid_till_year) return txn.previous_tax_paid_till_year;
   const noticeStart = parseYearStartOrNull(noticeAssessmentYear);
   if (noticeStart === null) return null;

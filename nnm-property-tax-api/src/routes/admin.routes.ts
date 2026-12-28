@@ -1,3 +1,4 @@
+import { getTransfers, postTransfer, postTransferApprove, postTransferPreview, postTransferReject } from "../controllers/receiptTransfer.controller";
 import {
   getCorrectionHolding,
   getCorrectionProof,
@@ -1239,6 +1240,12 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// Receipt transfer to the correct holding (migration 228): Tax Daroga enters, Municipal Commissioner approves.
+adminRouter.get("/receipt-transfers", requireAdminRole("tax_daroga", "commissioner", "city_manager", "deputy_commissioner"), getTransfers);
+adminRouter.post("/receipt-transfers/preview", requireAdminRole("tax_daroga"), postTransferPreview);
+adminRouter.post("/receipt-transfers", requireAdminRole("tax_daroga"), postTransfer);
+adminRouter.post("/receipt-transfers/:id/approve", requireAdminRole("commissioner"), postTransferApprove);
+adminRouter.post("/receipt-transfers/:id/reject", requireAdminRole("commissioner"), postTransferReject);
 // Pre-2011 ARV correction (migration 226): Tax Daroga enters with office order + demand register proofs; Commissioner approves.
 adminRouter.get("/pre2011-arv/corrections", requirePre2011View, getPre2011Corrections);
 adminRouter.get("/pre2011-arv/corrections/holding/:holdingNo", requirePre2011View, getCorrectionHolding);

@@ -145,6 +145,13 @@ export const ReceiptDocument = forwardRef<
           <div>
             <b className="inline-block w-[130px]">Holding No</b> {str(p.holding_no)}
           </div>
+          {receipt.transferredFrom ? (
+            <div className="text-[11px] font-semibold">
+              Transferred from Holding No {receipt.transferredFrom.holdingNo} (entered wrongly) - transfer no.{" "}
+              {receipt.transferredFrom.transferNo}, approved by {receipt.transferredFrom.approvedBy} on{" "}
+              {new Date(receipt.transferredFrom.approvedOn).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata" })}
+            </div>
+          ) : null}
           {p.old_holding_no ? (
             <div>
               <b className="inline-block w-[130px]">Old Holding No</b> {str(p.old_holding_no)}

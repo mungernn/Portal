@@ -47,6 +47,8 @@ export interface FloorBreakdownEntry {
 }
 
 export interface ReceiptData {
+  /** Set when the receipt was moved from a wrongly entered holding to the correct one (receipt transfer, migration 228). */
+  transferredFrom?: { holdingNo: string; transferNo: number; approvedBy: string; approvedOn: string } | null;
   receiptNo: string;
   formattedReceiptNo: string;
   date: string;
