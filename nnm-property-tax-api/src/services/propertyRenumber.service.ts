@@ -96,6 +96,7 @@ async function moveHoldingNo(client: PoolClient, oldHoldingNo: string, newHoldin
     ["trade_license_surveys", "holding_no"],
     ["gis_holding_map_requests", "holding_no"],
     ["gis_polygon_holdings", "holding_no"],
+    ["usage_reclass_reviews", "holding_no"],
   ] as const) {
     await client.query(`UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2`, [newHoldingNo, oldHoldingNo]);
   }

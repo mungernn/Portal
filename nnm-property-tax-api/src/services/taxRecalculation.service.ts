@@ -25,48 +25,7 @@ export async function recalculateHoldingsWithUsage(
 
   for (const { holding_no: holdingNo } of rows) {
     try {
-      const property = await propertyRepository.findByHoldingNo(holdingNo);
-      if (!property) continue;
-      const floors = await propertyRepository.findFloorsByHoldingNo(holdingNo);
-      const calc = calculateTax(property, floors);
-
-      const client = await pool.connect();
-      try {
-        await client.query("BEGIN");
-        for (const [i, f] of floors.entries()) {
-          const b = calc.breakdown[i];
-          if (!b || b.demolished || b.floorArv == null) continue;
-          await client.query("UPDATE floors SET floor_arv = $2::numeric, floor_tax = $3::numeric WHERE id = $1", [
-            f.id,
-            b.floorArv,
-            b.floorTax,
-          ]);
-        }
-        await client.query(
-          "UPDATE properties SET arv = $2::numeric, vacant_arv = $3::numeric, tax_payable = $4::numeric WHERE holding_no = $1",
-          [holdingNo, calc.arvBuilt, calc.vacant.arv, calc.currentTax],
-        );
-        const version = await propertySaveRepository.nextHistoryVersion(holdingNo);
-        await propertySaveRepository.insertHistory(
-          holdingNo,
-          version,
-          "Updated",
-          reason,
-          null,
-          actor,
-          { recalculated: true, taxCalc: calc },
-          client,
-        );
-        await client.query("COMMIT");
-      } catch (err) {
-        await client.query("ROLLBACK");
-        throw err;
-      } finally {
-        client.release();
-      }
-
-      const fresh = (await propertyRepository.findByHoldingNo(holdingNo))!;
-      await regenerateAutomaticTaxHistoryStages(holdingNo, fresh, floors, actor);
+      await recalculateHolding(holdingNo, reason, actor);
       done.push(holdingNo);
     } catch (err) {
       failed.push({ holdingNo, message: err instanceof Error ? err.message : String(err) });
@@ -76,4 +35,59 @@ export async function recalculateHoldingsWithUsage(
   // Amount due (arrears + this year) as shown on the property report, now from the new history.
   const backfill = await backfillStoredTaxFigures(done);
   return { holdings: rows.length, updated: done.length, failed: [...failed, ...backfill.failed] };
+}
+
+/** One holding: stored floor / holding figures from the current floors and rates, a history entry with the reason, and
+ *  the system-generated tax history regenerated. Returns the annual tax before and after. */
+export async function recalculateHolding(
+  holdingNo: string,
+  reason: string,
+  actor: string,
+  details: Record<string, unknown> = {},
+  reference: string | null = null,
+): Promise<{ taxBefore: number; taxAfter: number }> {
+  const property = await propertyRepository.findByHoldingNo(holdingNo);
+  if (!property) throw new Error(`Holding ${holdingNo} not found.`);
+  const floors = await propertyRepository.findFloorsByHoldingNo(holdingNo);
+  const calc = calculateTax(property, floors);
+  const taxBefore = Number(property.tax_payable ?? 0);
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const [i, f] of floors.entries()) {
+      const b = calc.breakdown[i];
+      if (!b || b.demolished || b.floorArv == null) continue;
+      await client.query("UPDATE floors SET floor_arv = $2::numeric, floor_tax = $3::numeric WHERE id = $1", [
+        f.id,
+        b.floorArv,
+        b.floorTax,
+      ]);
+    }
+    await client.query(
+      "UPDATE properties SET arv = $2::numeric, vacant_arv = $3::numeric, tax_payable = $4::numeric WHERE holding_no = $1",
+      [holdingNo, calc.arvBuilt, calc.vacant.arv, calc.currentTax],
+    );
+    const version = await propertySaveRepository.nextHistoryVersion(holdingNo);
+    await propertySaveRepository.insertHistory(
+      holdingNo,
+      version,
+      "Updated",
+      reason,
+      reference,
+      actor,
+      { recalculated: true, ...details, taxCalc: calc },
+      client,
+    );
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+
+  const fresh = (await propertyRepository.findByHoldingNo(holdingNo))!;
+  await regenerateAutomaticTaxHistoryStages(holdingNo, fresh, floors, actor);
+  return { taxBefore, taxAfter: Number(calc.currentTax) };
 }

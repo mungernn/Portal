@@ -58,8 +58,8 @@ export const BUSINESS_CATEGORIES: { value: string; label: string }[] = [
     label: "Cottage industry / shop (up to 500 sq ft) / godown (below 1000 sq ft)",
   },
   {
-    value: "shops(250 sq ft and above), showroom, shopping mall, cinema, multiplex, dispensary, lab, restaurant, guest house",
-    label: "Shop (250 sq ft and above), showroom, mall, cinema, dispensary, lab, restaurant, guest house",
+    value: "shops above 500 sq ft, showroom, mall, cinema, multiplex, restaurant, guest house, godown(1000 to 3000 sq ft)",
+    label: "Shop (above 500 sq ft), showroom, mall, cinema, multiplex, restaurant, guest house, godown (1000 to 3000 sq ft)",
   },
   { value: "Hotel, bar, club, healthclub, marriage hall", label: "Hotel, bar, club, health club, marriage hall" },
   {

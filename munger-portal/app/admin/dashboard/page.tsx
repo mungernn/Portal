@@ -1,6 +1,7 @@
 "use client";
 
 import { fetchTransfers } from "@/lib/receipt-transfer-api";
+import { fetchUsageReviewCounts } from "@/lib/usage-review-api";
 import { fetchRequests as fetchGisRequests } from "@/lib/gis-mapping-api";
 import { fetchCorrections } from "@/lib/pre2011-arv-api";
 import { getAdminToken } from "@/lib/admin-auth";
@@ -102,6 +103,8 @@ export default function AdminDashboardPage() {
   const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
   // Pre-2011 ARV corrections waiting for the Municipal Commissioner (lights the Property Records group).
   const [arvCorrectionPending, setArvCorrectionPending] = useState<number | null>(null);
+  // Usage type reviews waiting for this login (Tax Daroga / City Manager).
+  const [usageReviewPending, setUsageReviewPending] = useState<number | null>(null);
   // Parcel / building mappings waiting for the Assistant Architect.
   const [gisPending, setGisPending] = useState<number | null>(null);
   // Receipt transfers waiting for the Municipal Commissioner.
@@ -189,6 +192,11 @@ export default function AdminDashboardPage() {
       fetchSettlementPendingCount()
         .then(setHistoricalPending)
         .catch(() => setHistoricalPending(null));
+    }
+    if (admin.role === "tax_daroga" || admin.role === "city_manager") {
+      fetchUsageReviewCounts()
+        .then((r) => setUsageReviewPending((admin.role === "tax_daroga" ? r.pendingTd : r.pendingCm) || null))
+        .catch(() => setUsageReviewPending(null));
     }
     if (admin.role === "assistant_architect") {
       fetchGisRequests("pending", "", 1)
@@ -674,6 +682,24 @@ export default function AdminDashboardPage() {
                     {admin.role === "tax_daroga"
                       ? "For a holding, compare imported and present survey figures for unpaid previous years, and choose which one the demand uses."
                       : "For a holding, see the imported and present survey figures for unpaid previous years and which one is charged."}
+                  </p>
+                </Link>
+              )}
+              {["tax_daroga", "city_manager", "commissioner", "deputy_commissioner"].includes(admin.role) && (
+                <Link href="/admin/usage-reviews" className={deskCardClass(usageReviewPending)}>
+                  <span className={deskIconWrapClass(usageReviewPending)}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                    Usage Type Review
+                    {usageReviewPending ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{usageReviewPending}</span> : null}
+                  </h3>
+                  <p className="text-sm text-slate-500">
+                    {admin.role === "tax_daroga"
+                      ? "Floors whose usage type may have to change under the revised types - approve, choose another type or no change."
+                      : admin.role === "city_manager"
+                        ? "Final approval of usage type changes approved by the Tax Daroga; the tax is then recalculated."
+                        : "Usage type changes under the revised types: Tax Daroga, then City Manager."}
                   </p>
                 </Link>
               )}

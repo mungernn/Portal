@@ -48,11 +48,14 @@ export const CONSTRUCTION_RATE: Record<ConstType, Record<RoadType, Record<UseCat
 // offices 1.6 (were 2.4), State / Central Government offices 0.8 (were 0.6); "shops(less than 250 sq ft)" renamed to
 // "cottage industry/shop(upto 500 sq ft)/Godown(below 1000 sq ft)" (migration 204). After changing a factor, run
 // `npm run recalculate-tax -- "<usage type>" ...` so stored ARV / tax / auto tax history follow.
+// Renamed (migration 231): "shops(250 sq ft and above), showroom, shopping mall, cinema, multiplex, dispensary, lab,
+// restaurant, guest house" -> "shops above 500 sq ft, showroom, mall, cinema, multiplex, restaurant, guest house,
+// godown(1000 to 3000 sq ft)" (factor unchanged). Floors to move between types are reviewed (usageReclass.service).
 export const USE_TYPE_MULTIPLIER: Record<string, { factor: number; category: UseCategory }> = {
   "Residential": { factor: 0.7, category: "R" },
   "Hotel, bar, club, healthclub, marriage hall": { factor: 1.6, category: "C" },
   "cottage industry/shop(upto 500 sq ft)/Godown(below 1000 sq ft)": { factor: 0.8, category: "C" },
-  "shops(250 sq ft and above), showroom, shopping mall, cinema, multiplex, dispensary, lab, restaurant, guest house": { factor: 1.2, category: "C" },
+  "shops above 500 sq ft, showroom, mall, cinema, multiplex, restaurant, guest house, godown(1000 to 3000 sq ft)": { factor: 1.2, category: "C" },
   "commercial office, financial institutions, banks, insurance office, pvt hospitaland nursing home": { factor: 1.6, category: "C" },
   "industry, workshop, storage, godown, warehouse": { factor: 1.6, category: "C" },
   "commercial est. , State and Central undertakings": { factor: 1.6, category: "C" },

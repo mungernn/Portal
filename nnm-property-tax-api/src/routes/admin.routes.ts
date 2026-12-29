@@ -1,3 +1,4 @@
+import * as usageReclassCtl from "../controllers/usageReclass.controller";
 import * as gisCtl from "../controllers/gisMapping.controller";
 import { getTransfers, postTransfer, postTransferApprove, postTransferPreview, postTransferReject } from "../controllers/receiptTransfer.controller";
 import {
@@ -1241,6 +1242,15 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// Usage type reclassification review (migration 231): Tax Daroga approves, City Manager gives final approval.
+{
+  const VIEW = requireAdminRole("tax_daroga", "city_manager", "commissioner", "deputy_commissioner");
+  adminRouter.get("/usage-reviews", VIEW, usageReclassCtl.getUsageReviews);
+  adminRouter.get("/usage-reviews/counts", VIEW, usageReclassCtl.getUsageReviewCounts);
+  adminRouter.post("/usage-reviews/td-decide", requireAdminRole("tax_daroga"), usageReclassCtl.postUsageReviewTd);
+  adminRouter.post("/usage-reviews/cm-decide", requireAdminRole("city_manager"), usageReclassCtl.postUsageReviewCm);
+}
+
 // GIS base map polygons mapped to holdings (migration 229): upload by Commissioner / Assistant Architect, mapping by the
 // ward's ATPS, approval by the Assistant Architect.
 {
