@@ -243,6 +243,11 @@ function darogaInPlaceOfSurveyor(request: PropertyDiscrepancyRequestRow, admin: 
   return request.current_stage === "tax_surveyor" && admin.role === "tax_daroga";
 }
 
+/** An agency operator's correction waits at the DMC; the Municipal Commissioner may decide it instead (either one). */
+function commissionerInPlaceOfDmc(request: PropertyDiscrepancyRequestRow, admin: AdminTokenPayload): boolean {
+  return request.purpose === "agency" && request.current_stage === "deputy_commissioner" && admin.role === "commissioner";
+}
+
 /** The stage an action is recorded under - the Tax Daroga's own, when he acts at the Tax Surveyor's stage. */
 function actingStage(request: PropertyDiscrepancyRequestRow, admin: AdminTokenPayload): AdminRole {
   return darogaInPlaceOfSurveyor(request, admin) ? "tax_daroga" : request.current_stage;
@@ -256,7 +261,7 @@ function assertActionable(request: PropertyDiscrepancyRequestRow, admin: AdminTo
   if (request.status !== "pending") {
     throw ApiError.badRequest(`This request has already been ${request.status}.`);
   }
-  if (darogaInPlaceOfSurveyor(request, admin)) return;
+  if (darogaInPlaceOfSurveyor(request, admin) || commissionerInPlaceOfDmc(request, admin)) return;
   if (admin.role !== request.current_stage) {
     throw new ApiError(403, `This request is currently with ${request.current_stage.replace(/_/g, " ")} - it isn't at your stage.`);
   }
@@ -312,7 +317,11 @@ export async function approveDiscrepancyAtCurrentStage(
     decision,
     admin.username,
     admin.displayName,
-    inPlace ? `Verified by the Tax Daroga directly (in place of the Tax Surveyor).${notes ? ` ${notes}` : ""}` : (notes ?? null),
+    inPlace
+      ? `Verified by the Tax Daroga directly (in place of the Tax Surveyor).${notes ? ` ${notes}` : ""}`
+      : commissionerInPlaceOfDmc(request, admin)
+        ? `Approved by the Municipal Commissioner.${notes ? ` ${notes}` : ""}`
+        : (notes ?? null),
     dataForwarded,
   );
 
@@ -395,7 +404,7 @@ export async function rejectDiscrepancyAtCurrentStage(
     "rejected",
     admin.username,
     admin.displayName,
-    notes,
+    commissionerInPlaceOfDmc(request, admin) ? `By the Municipal Commissioner: ${notes}` : notes,
     request.proposed_data,
   );
 
@@ -434,7 +443,7 @@ export async function revertDiscrepancyToCollector(
     "reverted",
     admin.username,
     admin.displayName,
-    comment.trim(),
+    commissionerInPlaceOfDmc(request, admin) ? `By the Municipal Commissioner: ${comment.trim()}` : comment.trim(),
     request.proposed_data,
   );
 

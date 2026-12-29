@@ -8,7 +8,7 @@ import { ReceiptReprintView } from "@/components/operator/receipt-reprint-view";
 import { printElementInNewWindow } from "@/lib/print-in-new-window";
 import { fetchBulkReceiptCollectors, fetchBulkReceipts, type BulkReceiptCollector, type BulkReceiptGroup } from "@/lib/admin-api";
 
-const ALLOWED = ["tax_daroga", "commissioner", "deputy_commissioner", "city_manager"];
+const ALLOWED = ["tax_daroga", "commissioner", "deputy_commissioner", "city_manager", "agency_project_manager"];
 const inputClass = "w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-nnm-blue";
 
 function todayIst(): string {

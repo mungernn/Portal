@@ -207,7 +207,7 @@ export function InstrumentFields({
       {rule === "hold" && (
         <p className="text-xs text-amber-800 sm:col-span-2">
           A {paymentMode === "Cheque" ? "cheque" : "DD"} gets a <b>temporary / provisional</b> receipt. The demand stays on hold until the
-          Project Manager and the Tax Daroga reconcile it; if it bounces, the demand becomes unpaid again.
+          Project Manager and the City Manager reconcile it; if it bounces, the demand becomes unpaid again.
         </p>
       )}
       {rule === "pending" && (

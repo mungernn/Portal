@@ -26,7 +26,7 @@ export default function AgencyNoticesPage() {
   const [error, setError] = useState<string | null>(null);
   const cancelRef = useRef(false);
   // The Team Leader's print creates this month's notice when missing; the Agency Operator only reprints existing ones.
-  const allowed = admin?.role === "agency_team_leader" || admin?.role === "agency_operator";
+  const allowed = admin?.role === "agency_team_leader" || admin?.role === "agency_project_manager" || admin?.role === "agency_operator";
   const base = admin?.role === "agency_operator" ? "agency-operator" : "agency";
   const printRef = useRef<HTMLDivElement>(null);
 

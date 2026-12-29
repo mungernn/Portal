@@ -60,9 +60,20 @@ export const postReportPropertyDiscrepancy = asyncHandler(async (req: Request, r
   // Old (MUNG-MIG-) holdings opened from an old record: the Tax Surveyor, Tax Daroga and Commissioner may enter the
   // details too. Every other discrepancy report comes from a Tax Collector.
   const oldHolding = String(req.params.holdingNo ?? "").toUpperCase().startsWith("MUNG-MIG-");
-  const purpose = bodyParsed.data.purpose ?? "discrepancy";
+  // An agency operator's correction (migration 232) goes straight to the DMC / Municipal Commissioner - regular holdings
+  // only (an old MUNG-MIG- holding's details have their own entry chain).
+  const agency = req.admin?.role === "agency_operator";
+  if (agency && oldHolding) throw new ApiError(403, "An old (MUNG-MIG-) holding's details are entered through the old-holding entry, not as a correction.");
+  const purpose = agency ? "agency" : (bodyParsed.data.purpose ?? "discrepancy");
   // A worklist survey: the ward's Tax Surveyor (checked in the service).
-  const allowed = purpose === "survey" ? ["tax_surveyor"] : oldHolding ? ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"] : ["tax_collector"];
+  const allowed =
+    purpose === "agency"
+      ? ["agency_operator"]
+      : purpose === "survey"
+        ? ["tax_surveyor"]
+        : oldHolding
+          ? ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"]
+          : ["tax_collector"];
   if (!req.admin || !allowed.includes(req.admin.role))
     throw new ApiError(403, purpose === "survey" ? "Only the ward's Tax Surveyor can survey a worklist holding." : oldHolding ? "Not allowed to enter this holding's details." : "Only a Tax Collector can report a property discrepancy.");
 
@@ -96,7 +107,10 @@ export const getDiscrepancyRequests = asyncHandler(async (req: Request, res: Res
   if (!parsed.success) throw ApiError.badRequest("Invalid query", parsed.error.flatten().fieldErrors);
 
   const admin = req.admin!;
-  const all = await listDiscrepancyRequests(parsed.data.status, parsed.data.myStage ? admin.role : undefined);
+  let all = await listDiscrepancyRequests(parsed.data.status, parsed.data.myStage ? admin.role : undefined);
+  // The Municipal Commissioner may decide an agency operator's correction waiting at the DMC: it is at his desk too.
+  if (parsed.data.myStage && admin.role === "commissioner")
+    all = [...all, ...(await listDiscrepancyRequests(parsed.data.status, "deputy_commissioner")).filter((r) => r.purpose === "agency")];
   // A Tax Surveyor sees requests assigned to him, and those not yet assigned to anyone.
   const requests =
     admin.role === "tax_surveyor"
@@ -110,7 +124,8 @@ export const getDiscrepancyRequests = asyncHandler(async (req: Request, res: Res
 
 /** GET /api/v1/admin/property-discrepancy-requests/mine - a Tax Collector's own worklist, including any reverted back to them awaiting correction. */
 export const getMyDiscrepancyRequests = asyncHandler(async (req: Request, res: Response) => {
-  if (!req.admin || !["tax_collector", "mig_surveyor"].includes(req.admin.role)) throw new ApiError(403, "Only a Tax Collector or MIG Surveyor has a worklist here.");
+  if (!req.admin || !["tax_collector", "mig_surveyor", "agency_operator"].includes(req.admin.role))
+    throw new ApiError(403, "Only a Tax Collector, MIG Surveyor or agency operator has a worklist here.");
   const requests = await listMyReportedDiscrepancies(req.admin.username);
   res.status(200).json({ requests });
 });

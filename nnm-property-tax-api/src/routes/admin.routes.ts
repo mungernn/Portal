@@ -89,6 +89,7 @@ import {
   getPaymentDetailCorrections,
   postPmVerifyInstrument,
   postReconcileInstrument,
+  postBulkInstrumentAction,
 } from "../controllers/fieldCollection.controller";
 import { listOperators, setOperatorActive } from "../controllers/adminOperators.controller";
 import {
@@ -506,18 +507,18 @@ adminRouter.get(
   requireAdminRole("tax_surveyor", "tax_daroga", "city_manager", "deputy_commissioner", "commissioner", "agency_project_manager", "agency_team_leader"),
   getDiscrepancyRequests,
 );
-adminRouter.get("/property-discrepancy-requests/mine", requireAdminRole("tax_collector", "mig_surveyor"), getMyDiscrepancyRequests);
+adminRouter.get("/property-discrepancy-requests/mine", requireAdminRole("tax_collector", "mig_surveyor", "agency_operator"), getMyDiscrepancyRequests);
 // The officer who entered a report (Tax Collector / MIG Surveyor) may open it too - checked in the controller.
 const requireDiscrepancyViewer = requireAdminRole(
   "tax_surveyor", "tax_daroga", "city_manager", "deputy_commissioner", "commissioner", "tax_collector", "mig_surveyor",
-  "agency_project_manager", "agency_team_leader",
+  "agency_project_manager", "agency_team_leader", "agency_operator",
 );
 adminRouter.get("/property-discrepancy-requests/:id", requireDiscrepancyViewer, getDiscrepancyRequestById);
 adminRouter.get("/property-discrepancy-requests/:id/photo/:kind", requireDiscrepancyViewer, getDiscrepancyPhoto);
 adminRouter.post("/property-discrepancy-requests/:id/approve", requireDiscrepancyChainRole, postApproveDiscrepancyRequest);
 adminRouter.post("/property-discrepancy-requests/:id/reject", requireDiscrepancyChainRole, postRejectDiscrepancyRequest);
 adminRouter.post("/property-discrepancy-requests/:id/revert", requireDiscrepancyChainRole, postRevertDiscrepancyRequest);
-adminRouter.post("/property-discrepancy-requests/:id/resubmit", requireAdminRole("tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"), postResubmitDiscrepancyRequest);
+adminRouter.post("/property-discrepancy-requests/:id/resubmit", requireAdminRole("tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner", "agency_operator"), postResubmitDiscrepancyRequest);
 
 // Field verification photo retrieval - viewable by the two roles who capture them plus the oversight chain.
 adminRouter.get(
@@ -777,7 +778,8 @@ adminRouter.post("/surveyor-work/:type/:id/assign", requireAdminRole("tax_daroga
 adminRouter.post("/tax-surveyors/:username/wards", requireAdminRole("commissioner"), setSurveyorWardsHandler);
 // ... and the wards each MIG Surveyor (old holdings only) works in - several MIG Surveyors may share a ward.
 // Surveys saved as they go (field officers who survey holdings); each officer sees only their own.
-const requireSurveyor = requireAdminRole("tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner");
+// Saved drafts are each login's own; the agency operator raises holding corrections with the same form (migration 232).
+const requireSurveyor = requireAdminRole("tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner", "agency_operator");
 adminRouter.get("/survey-drafts", requireSurveyor, getMyDrafts);
 adminRouter.post("/survey-drafts", requireSurveyor, postStartDraft);
 adminRouter.get("/survey-drafts/:id", requireSurveyor, getOneDraft);
@@ -852,14 +854,14 @@ adminRouter.get("/agency/reports", requireAgencyReportRole, getAgencyReportHandl
 adminRouter.get("/agency/reports/export", requireAgencyReportRole, exportAgencyReportHandler);
 adminRouter.get("/agency/reports/export-details", requireAgencyReportRole, exportAgencyDetailsHandler);
 adminRouter.get("/agency/reports/details", requireAgencyReportRole, getAgencyDetailsHandler);
-adminRouter.get("/agency/wards", requireAdminRole("agency_team_leader"), listAgencyWardsHandler);
-adminRouter.get("/agency/wards/:ward/holdings", requireAdminRole("agency_team_leader"), listAgencyWardHoldingsHandler);
-adminRouter.post("/agency/notices", requireAdminRole("agency_team_leader"), prepareAgencyNoticesHandler);
+adminRouter.get("/agency/wards", requireAdminRole("agency_team_leader", "agency_project_manager"), listAgencyWardsHandler);
+adminRouter.get("/agency/wards/:ward/holdings", requireAdminRole("agency_team_leader", "agency_project_manager"), listAgencyWardHoldingsHandler);
+adminRouter.post("/agency/notices", requireAdminRole("agency_team_leader", "agency_project_manager"), prepareAgencyNoticesHandler);
 // Agency Operator (migration 145): prints the ward-wise demand notices NNM has already generated - never creates one.
 adminRouter.get("/agency-operator/wards", requireAdminRole("agency_operator"), listAgencyWardsHandler);
 adminRouter.get("/agency-operator/wards/:ward/holdings", requireAdminRole("agency_operator"), listAgencyWardHoldingsHandler);
 adminRouter.post("/agency-operator/notices", requireAdminRole("agency_operator"), printExistingAgencyNoticesHandler);
-adminRouter.post("/agency/notice-print-positions", requireAdminRole("agency_team_leader"), recordPrintPositionsHandler);
+adminRouter.post("/agency/notice-print-positions", requireAdminRole("agency_team_leader", "agency_project_manager"), recordPrintPositionsHandler);
 adminRouter.post("/agency-operator/notice-print-positions", requireAdminRole("agency_operator"), recordPrintPositionsHandler);
 adminRouter.get(
   "/properties/:holdingNo/notice-print-positions",
@@ -868,6 +870,7 @@ adminRouter.get(
     "tax_daroga",
     "agency_operator",
     "agency_team_leader",
+    "agency_project_manager",
     "city_manager",
     "deputy_commissioner",
     "commissioner",
@@ -962,9 +965,9 @@ adminRouter.get(
 );
 adminRouter.post("/solid-waste-requests/:id/approve", requireAdminRole("tax_daroga", "city_manager"), postApproveSolidWasteRequest);
 adminRouter.post("/solid-waste-requests/:id/reject", requireAdminRole("tax_daroga", "city_manager"), postRejectSolidWasteRequest);
-// Field collection: the Tax Daroga prints the day's receipts collector-wise; cheque/DD receipts are reconciled by the
-// Project Manager and then the Tax Daroga (or marked bounced).
-const requireBulkReceiptRole = requireAdminRole("tax_daroga", "commissioner", "deputy_commissioner", "city_manager");
+// Field collection: the Tax Daroga / the agency's Project Manager print the day's receipts collector-wise; receipts are
+// reconciled by the Project Manager and then the City Manager (or marked bounced).
+const requireBulkReceiptRole = requireAdminRole("tax_daroga", "commissioner", "deputy_commissioner", "city_manager", "agency_project_manager");
 adminRouter.get("/bulk-receipts/collectors", requireBulkReceiptRole, getBulkReceiptCollectors);
 adminRouter.get("/bulk-receipts", requireBulkReceiptRole, getBulkReceipts);
 adminRouter.get(
@@ -986,10 +989,12 @@ adminRouter.get(
   requireAdminRole("agency_project_manager", "agency_team_leader", "tax_daroga", "commissioner", "deputy_commissioner", "city_manager"),
   getPaymentDetailCorrections,
 );
-adminRouter.post("/instrument-reconciliation/:receiptNo/reconcile", requireAdminRole("tax_daroga"), postReconcileInstrument);
+// Final reconciliation: the City Manager (Dec 2026; was the Tax Daroga).
+adminRouter.post("/instrument-reconciliation/:receiptNo/reconcile", requireAdminRole("city_manager"), postReconcileInstrument);
+adminRouter.post("/instrument-reconciliation/bulk", requireAdminRole("agency_project_manager", "city_manager"), postBulkInstrumentAction);
 adminRouter.post(
   "/instrument-reconciliation/:receiptNo/bounce",
-  requireAdminRole("agency_project_manager", "tax_daroga"),
+  requireAdminRole("agency_project_manager", "city_manager"),
   postBounceInstrument,
 );
 

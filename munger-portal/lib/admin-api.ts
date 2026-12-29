@@ -1865,7 +1865,7 @@ export async function savePropertyAdmin(holdingNo: string, payload: Record<strin
 export interface PropertyDiscrepancyRequest {
   id: number;
   /** 'survey' = a Property Survey Worklist survey (the Tax Daroga checks it; floors are the surveyor's). */
-  purpose?: "discrepancy" | "survey";
+  purpose?: "discrepancy" | "survey" | "agency";
   holding_no: string;
   reported_by_username: string;
   reported_by_display_name: string;
@@ -1894,7 +1894,7 @@ export interface PropertyDiscrepancyRequest {
 
 export interface ReportDiscrepancyInput {
   /** 'survey' = a Property Survey Worklist survey by the ward's Tax Surveyor. */
-  purpose?: "discrepancy" | "survey";
+  purpose?: "discrepancy" | "survey" | "agency";
   discrepancyNotes: string;
   proposedData: Record<string, unknown>;
   gpsLat?: number | null;
@@ -2420,6 +2420,22 @@ export async function actOnInstrument(receiptNo: string, action: "pm-verify" | "
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || "Could not save this.");
+}
+
+/** Project Manager (verify) / City Manager (reconcile): many receipts at once; each is done on its own. */
+export async function bulkActOnInstruments(
+  action: "pm-verify" | "reconcile",
+  receiptNos: string[],
+  remarks: string,
+): Promise<{ done: string[]; failed: { receiptNo: string; error: string }[] }> {
+  const res = await fetch(`${API_BASE_URL}/admin/instrument-reconciliation/bulk`, {
+    method: "POST",
+    headers: authHeaders(),
+    body: JSON.stringify({ action, receiptNos, remarks: remarks || undefined }),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || "Could not save this.");
+  return body;
 }
 
 export interface PaymentDetailCorrectionInput {

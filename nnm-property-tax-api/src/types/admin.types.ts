@@ -148,13 +148,18 @@ export const OLD_HOLDING_ENTRY_STAGE_ORDER: AdminRole[] = ["tax_daroga", "city_m
 
 /** The desk a new or corrected (resubmitted) request starts at. */
 /** What a details entry is for: a discrepancy / old-holding entry, or a Property Survey Worklist survey (migration 225). */
-export type DiscrepancyPurpose = "discrepancy" | "survey";
+export type DiscrepancyPurpose = "discrepancy" | "survey" | "agency";
+
+/** A holding correction raised by an agency operator (migration 232): straight to the Deputy Municipal Commissioner -
+ *  the DMC or the Municipal Commissioner (either one) approves. */
+export const AGENCY_CORRECTION_STAGE_ORDER: AdminRole[] = ["deputy_commissioner"];
 
 /** The chain of a Property Survey Worklist survey: the Tax Daroga checks, corrects the overall details and approves. */
 export const SURVEY_WORKLIST_STAGE_ORDER: AdminRole[] = ["tax_daroga"];
 
 export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string | null, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole {
   if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER[0]!;
+  if (purpose === "agency") return AGENCY_CORRECTION_STAGE_ORDER[0]!;
   if (holdingNo.startsWith("MUNG-MIG")) return reporterRole === "tax_daroga" ? "city_manager" : "tax_daroga";
   return PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0]!;
 }
@@ -162,6 +167,7 @@ export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string |
 /** The chain a details entry walks - a worklist survey ends with the Tax Daroga; old MUNG-MIG- holdings with the City Manager. */
 export function discrepancyStagesFor(holdingNo: string, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole[] {
   if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER;
+  if (purpose === "agency") return AGENCY_CORRECTION_STAGE_ORDER;
   return holdingNo.startsWith("MUNG-MIG") ? OLD_HOLDING_ENTRY_STAGE_ORDER : PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER;
 }
 

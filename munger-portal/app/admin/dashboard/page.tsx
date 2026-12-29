@@ -88,7 +88,7 @@ export default function AdminDashboardPage() {
   const [myDiscrepancyPendingCount, setMyDiscrepancyPendingCount] = useState<number | null>(null);
   const [solidWastePendingCount, setSolidWastePendingCount] = useState<number | null>(null);
   const [migPending, setMigPending] = useState<number | null>(null);
-  // Payment reconciliation waiting: for the Project Manager (pending), the Tax Daroga (verified by the PM), the Team Leader (both).
+  // Payment reconciliation waiting: for the Project Manager (pending), the City Manager (verified by the PM), the Team Leader (both).
   const [reconWaiting, setReconWaiting] = useState<number | null>(null);
   const [tlRemovals, setTlRemovals] = useState<number | null>(null);
   const [tlPrint, setTlPrint] = useState<{ toPrint: number; secondNotices: number; legalActionDue: number } | null>(null);
@@ -149,7 +149,7 @@ export default function AdminDashboardPage() {
     if (["agency_project_manager", "agency_team_leader", "tax_daroga"].includes(admin.role)) {
       fetchInstrumentCounts()
         .then((c) =>
-          setReconWaiting(admin.role === "agency_project_manager" ? c.pending : admin.role === "tax_daroga" ? c.pmVerified : c.pending + c.pmVerified),
+          setReconWaiting(admin.role === "agency_project_manager" ? c.pending : admin.role === "city_manager" ? c.pmVerified : c.pending + c.pmVerified),
         )
         .catch(() => setReconWaiting(null));
     }
@@ -563,10 +563,28 @@ export default function AdminDashboardPage() {
                   </h3>
                   <p className="text-sm text-slate-500">
                     {admin.role === "agency_project_manager"
-                      ? "Card, UPI, online banking, cheque and DD collections waiting for you to verify the bank credit."
-                      : "Card, UPI, online banking, cheque and DD collections still to be reconciled (Project Manager, then Tax Daroga)."}
+                      ? "Collections of every mode (cash, card, UPI, online banking, cheque, DD, treasury) waiting for you to verify the bank credit."
+                      : "Collections of every mode still to be reconciled (Project Manager, then City Manager)."}
                   </p>
                 </Link>
+                {admin.role === "agency_project_manager" && (
+                  <>
+                    <Link href="/admin/bulk-receipts" className={deskCardClass(null)}>
+                      <span className={deskIconWrapClass(null)}>
+                        <Printer className="h-6 w-6" strokeWidth={1.8} />
+                      </span>
+                      <h3 className="mb-1.5 text-base font-semibold text-slate-900">Bulk Receipt Print</h3>
+                      <p className="text-sm text-slate-500">Print the receipts of a day, collector-wise.</p>
+                    </Link>
+                    <Link href="/admin/agency-notices" className={deskCardClass(null)}>
+                      <span className={deskIconWrapClass(null)}>
+                        <Printer className="h-6 w-6" strokeWidth={1.8} />
+                      </span>
+                      <h3 className="mb-1.5 text-base font-semibold text-slate-900">Bulk Demand Notice Print</h3>
+                      <p className="text-sm text-slate-500">Print the demand notices of all holdings with dues pending in a ward, as 1-2 PDF files.</p>
+                    </Link>
+                  </>
+                )}
                 <Link href="/admin/receipt-search" className={deskCardClass(null)}>
                   <span className={deskIconWrapClass(null)}>
                     <Receipt className="h-6 w-6" strokeWidth={1.8} />

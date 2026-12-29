@@ -21,7 +21,7 @@ export const propertyDiscrepancyRepository = {
     /** Where the chain starts (firstDiscrepancyStage); default the Tax Surveyor. */
     firstStage?: string;
     /** 'survey' for a Property Survey Worklist survey (migration 225). */
-    purpose?: "discrepancy" | "survey";
+    purpose?: "discrepancy" | "survey" | "agency";
   }): Promise<PropertyDiscrepancyRequestRow> {
     const client = await pool.connect();
     try {

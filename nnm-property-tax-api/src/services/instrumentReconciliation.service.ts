@@ -5,12 +5,14 @@ import { undoReceiptPayment } from "./cancellationRequest.service";
 import { LEDGER_STATUS, updateLedgerStatus } from "./transactionLedger.service";
 
 /**
- * Reconciliation of non-cash payments (migration 126) - card, UPI and online banking stay "reconciliation pending";
- * a cheque or DD is also PROVISIONAL with its demand notice ON HOLD. Each is closed by:
+ * Reconciliation of payments (migration 126; every mode since Dec 2026) - cash, card, UPI, online banking and District
+ * Treasury receipts stay "reconciliation pending" (the receipt itself is final); a cheque or DD is also PROVISIONAL with
+ * its demand notice ON HOLD. Each is closed by:
  *   1. the Project Manager confirms the amount has been credited to the Nagar Nigam account  (pending -> pm_verified)
- *   2. the Tax Daroga then marks it reconciled                                                 (pm_verified -> reconciled)
- * If the cheque bounces or the DD is invalid, either of them marks it bounced: the receipt is cancelled, the demand
- * notice becomes unsettled again (no longer on hold) and the paid-till years go back.
+ *   2. the City Manager then marks it reconciled                                               (pm_verified -> reconciled)
+ * (Receipts verified before Dec 2026 were reconciled by the Tax Daroga.) If a payment bounces or is invalid, either of
+ * them marks it bounced: the receipt is cancelled, the demand notice becomes unsettled again and the paid-till years go
+ * back. A cash receipt is never "bounced" - the citizen paid; a shortfall is the collector's, dealt with separately.
  */
 
 export interface InstrumentRow {
@@ -126,7 +128,7 @@ export async function pmVerifyInstrument(receiptNo: string, by: { id: number; na
   });
 }
 
-/** Tax Daroga: final reconciliation after the Project Manager - the receipt stops being provisional and the hold is lifted. */
+/** City Manager: final reconciliation after the Project Manager - the receipt stops being provisional and the hold is lifted. */
 export async function reconcileInstrument(receiptNo: string, by: { id: number; name: string }, remarks: string | null): Promise<void> {
   await inTxn(async (client) => {
     const txn = await lockOpen(client, receiptNo);
@@ -136,16 +138,20 @@ export async function reconcileInstrument(receiptNo: string, by: { id: number; n
       [receiptNo, by.name, remarks, by.id],
     );
     if (txn.demand_no) await client.query(`UPDATE demand_notices SET on_hold = FALSE WHERE demand_no = $1`, [txn.demand_no]);
-    await updateLedgerStatus(receiptNo, LEDGER_STATUS.cleared, by.id, `Reconciled by Tax Daroga ${by.name}${remarks ? `: ${remarks}` : ""}`, client);
+    await updateLedgerStatus(receiptNo, LEDGER_STATUS.cleared, by.id, `Reconciled by City Manager ${by.name}${remarks ? `: ${remarks}` : ""}`, client);
   });
 }
 
-/** Project Manager or Tax Daroga: the cheque bounced / the DD is invalid - the payment is undone and the demand is unsettled again. */
+/** Project Manager or City Manager: the cheque bounced / the payment is invalid - the payment is undone and the demand is unsettled again. */
 export async function bounceInstrument(receiptNo: string, by: { id: number; name: string }, reason: string): Promise<void> {
   if (!reason.trim()) throw ApiError.badRequest("Give the reason (e.g. cheque returned unpaid - insufficient funds).");
   await inTxn(async (client) => {
     const txn = await lockOpen(client, receiptNo);
     const m = txn.payment_mode.toLowerCase();
+    if (m.startsWith("cash"))
+      throw ApiError.badRequest(
+        `Receipt ${receiptNo} is a cash receipt - the citizen has paid, so it cannot be marked bounced. A shortfall in the deposit is the collector's to make good.`,
+      );
     const label = m.includes("cheque") ? "Cheque bounced" : m.includes("draft") || m === "dd" ? "DD invalid" : `${txn.payment_mode} payment not received / invalid`;
     await undoReceiptPayment(txn, `${label}: ${reason.trim()}`, client);
     await client.query(
@@ -156,11 +162,32 @@ export async function bounceInstrument(receiptNo: string, by: { id: number; name
   });
 }
 
-/** Collections still to be reconciled: waiting for the Project Manager (pending) and for the Tax Daroga (pm_verified). */
+/** Collections still to be reconciled: waiting for the Project Manager (pending) and for the City Manager (pm_verified). */
 export async function instrumentCounts(): Promise<{ pending: number; pmVerified: number }> {
   const { rows } = await pool.query<{ pending: number; pm_verified: number }>(
     `SELECT count(*) FILTER (WHERE reconcile_status = 'pending')::int AS pending, count(*) FILTER (WHERE reconcile_status = 'pm_verified')::int AS pm_verified
        FROM transactions WHERE receipt_no IS NOT NULL AND cancelled = FALSE AND reconcile_status IN ('pending', 'pm_verified')`,
   );
   return { pending: rows[0]?.pending ?? 0, pmVerified: rows[0]?.pm_verified ?? 0 };
+}
+
+/** Many receipts at once (Project Manager verify / City Manager reconcile): each on its own, failures reported. */
+export async function bulkInstrumentAction(
+  action: "pm-verify" | "reconcile",
+  receiptNos: string[],
+  by: { id: number; name: string },
+  remarks: string | null,
+): Promise<{ done: string[]; failed: { receiptNo: string; error: string }[] }> {
+  const done: string[] = [];
+  const failed: { receiptNo: string; error: string }[] = [];
+  for (const r of [...new Set(receiptNos)]) {
+    try {
+      if (action === "pm-verify") await pmVerifyInstrument(r, by, remarks);
+      else await reconcileInstrument(r, by, remarks);
+      done.push(r);
+    } catch (e) {
+      failed.push({ receiptNo: r, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { done, failed };
 }

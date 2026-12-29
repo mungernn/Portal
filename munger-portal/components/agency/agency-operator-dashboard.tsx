@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BarChart3, Award, FileSpreadsheet, Printer, Receipt, ShieldCheck } from "lucide-react";
+import { Award, BarChart3, FilePen, FileSpreadsheet, ListChecks, Printer, Receipt, ShieldCheck } from "lucide-react";
 import { AdminHeader } from "@/components/admin-header";
 import { ProgressReportCard } from "@/components/admin/progress-report-card";
 import type { AdminInfo } from "@/lib/admin-auth";
@@ -24,6 +24,18 @@ export function AgencyOperatorDashboard({ admin }: { admin: AdminInfo }) {
       icon: Printer,
       title: "Ward-wise Demand Notices",
       text: "Print the demand notices already issued for every holding with dues pending in a ward. No new demand is created here.",
+    },
+    {
+      href: "/admin/report-property-discrepancy",
+      icon: FilePen,
+      title: "Holding Correction",
+      text: "Raise a correction to a holding's details. It goes straight to the DMC / Municipal Commissioner - either one approves it.",
+    },
+    {
+      href: "/admin/my-discrepancy-reports",
+      icon: ListChecks,
+      title: "My Corrections",
+      text: "The corrections you raised and their status; correct and resend any sent back to you.",
     },
     {
       href: "/admin/dues-report",
@@ -56,8 +68,8 @@ export function AgencyOperatorDashboard({ admin }: { admin: AdminInfo }) {
       <main className="mx-auto max-w-5xl px-6 py-10">
         <h1 className="mb-1 text-2xl font-semibold text-slate-900">Welcome, {admin.displayName}</h1>
         <p className="mb-8 text-sm text-slate-500">
-          Signed in as Agency Operator. You can search holdings, receive holding tax, print existing demand notices and view reports. Holding details cannot be
-          changed from this login.
+          Signed in as Agency Operator. You can search holdings, receive holding tax, print existing demand notices, view reports and raise corrections to a
+          holding&apos;s details - a correction changes the record only when the DMC or the Municipal Commissioner approves it.
         </p>
 
         <ProgressReportCard role={admin.role} />

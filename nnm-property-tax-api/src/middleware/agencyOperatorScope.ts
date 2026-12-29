@@ -9,7 +9,7 @@ import { ApiError } from "../utils/ApiError";
  * once, in front of every API route, so a route added later is closed to this login until it is added here on purpose.
  *
  * Allowed: search / view a holding (all wards), its demand notices and payments (view + reprint), record a holding tax
- * payment against an existing demand notice, print the ward-wise demand notices already generated (never create one),
+ * payment against an existing demand notice, raise a holding correction for the DMC / Municipal Commissioner, print the ward-wise demand notices already generated (never create one),
  * the tax collector (agency) reports, and trade licence data (view only - not the applicants' uploaded ID documents;
  * Aadhaar / PAN numbers are masked, see utils/maskIds.ts).
  */
@@ -30,7 +30,7 @@ const NOT_A_HOLDING = new Set([
   "by-mobile",
 ]);
 
-type Rule = { method: "GET" | "POST"; path: RegExp; check?: (m: RegExpMatchArray) => boolean };
+type Rule = { method: "GET" | "POST" | "PUT" | "DELETE"; path: RegExp; check?: (m: RegExpMatchArray) => boolean };
 
 const seg = "([^/]+)";
 const RULES: Rule[] = [
@@ -42,6 +42,21 @@ const RULES: Rule[] = [
   { method: "GET", path: new RegExp(`^/properties/${seg}/payments/history$`) },
   { method: "GET", path: new RegExp(`^/properties/payments/${seg}/print$`) },
   { method: "POST", path: new RegExp(`^/properties/${seg}/payments$`), check: (m) => !NOT_A_HOLDING.has(decodeURIComponent(m[1]!)) },
+  // Holding corrections (migration 232): raised here, decided by the DMC / Municipal Commissioner - the record changes
+  // only on their approval. The operator sees and resends only his own (checked in the controller / service).
+  { method: "POST", path: new RegExp(`^/properties/${seg}/discrepancy$`), check: (m) => !NOT_A_HOLDING.has(decodeURIComponent(m[1]!)) },
+  { method: "GET", path: /^\/admin\/property-discrepancy-requests\/mine$/ },
+  { method: "GET", path: /^\/admin\/property-discrepancy-requests\/\d+$/ },
+  { method: "GET", path: new RegExp(`^/admin/property-discrepancy-requests/\\d+/photo/${seg}$`) },
+  { method: "POST", path: /^\/admin\/property-discrepancy-requests\/\d+\/resubmit$/ },
+  // ... and the correction form's own saved drafts.
+  { method: "GET", path: /^\/admin\/survey-drafts$/ },
+  { method: "POST", path: /^\/admin\/survey-drafts$/ },
+  { method: "GET", path: /^\/admin\/survey-drafts\/\d+$/ },
+  { method: "PUT", path: /^\/admin\/survey-drafts\/\d+$/ },
+  { method: "GET", path: new RegExp(`^/admin/survey-drafts/\\d+/photos/${seg}$`) },
+  { method: "PUT", path: new RegExp(`^/admin/survey-drafts/\\d+/photos/${seg}$`) },
+  { method: "DELETE", path: new RegExp(`^/admin/survey-drafts/\\d+/photos/${seg}$`) },
   // Ward-wise demand notices already generated - print only.
   { method: "GET", path: /^\/admin\/agency-operator\/wards$/ },
   { method: "GET", path: new RegExp(`^/admin/agency-operator/wards/${seg}/holdings$`) },
@@ -85,7 +100,7 @@ export function agencyOperatorScope(req: Request, _res: Response, next: NextFunc
   if (payload?.type !== "admin" || payload.role !== "agency_operator") return next();
   if (req.method === "OPTIONS" || req.method === "HEAD") return next();
   if (!agencyOperatorMay(req.method, req.path)) {
-    throw new ApiError(403, "The Agency Operator login cannot do this. It can only search holdings, collect holding tax, print existing demand notices and view reports / trade licences.");
+    throw new ApiError(403, "The Agency Operator login cannot do this. It can only search holdings, collect holding tax, raise holding corrections, print existing demand notices and view reports / trade licences.");
   }
   next();
 }

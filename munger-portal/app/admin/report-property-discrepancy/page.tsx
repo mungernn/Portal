@@ -29,7 +29,7 @@ import {
   type CaptureState,
 } from "@/components/admin/discrepancy-capture-section";
 
-const OLD_HOLDING_ROLES = ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner"];
+const OLD_HOLDING_ROLES = ["tax_collector", "tax_surveyor", "mig_surveyor", "tax_daroga", "commissioner", "agency_operator"];
 
 const inputClass =
   "w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-nnm-blue focus:ring-offset-1";
@@ -70,6 +70,7 @@ function ReportPropertyDiscrepancyContent() {
   const isOld = found && holdingNo.trim().toUpperCase().startsWith("MUNG-MIG");
   // Opened from the Property Survey Worklist: the ward's Tax Surveyor surveys the holding; it goes to the Tax Daroga.
   const surveyWork = searchParams.get("purpose") === "survey" && admin?.role === "tax_surveyor";
+  const agencyOp = admin?.role === "agency_operator";
   const photoNeeds = discrepancyPhotoNeeds(originalForm, form);
   // Saved as it goes (photos + GPS on the spot, measurements later in the office); forwarded when complete.
   const survey = useSurveyDraft("discrepancy");
@@ -86,7 +87,12 @@ function ReportPropertyDiscrepancyContent() {
 
   async function runSearch(value: string) {
     if (!value.trim()) return;
-    if (admin && admin.role !== "tax_collector" && !value.trim().toUpperCase().startsWith("MUNG-MIG-") && !surveyWork) {
+    // An agency operator raises corrections to regular holdings (straight to the DMC / Municipal Commissioner).
+    if (agencyOp && value.trim().toUpperCase().startsWith("MUNG-MIG-")) {
+      setSearchError("An old (MUNG-MIG-) holding's details are entered through the old-holding entry, not as a correction.");
+      return;
+    }
+    if (admin && admin.role !== "tax_collector" && !agencyOp && !value.trim().toUpperCase().startsWith("MUNG-MIG-") && !surveyWork) {
       setSearchError("Only old (MUNG-MIG-) holdings can be surveyed from your login here - other holdings are surveyed by the Tax Collector.");
       return;
     }
@@ -205,7 +211,8 @@ function ReportPropertyDiscrepancyContent() {
       isOld,
     );
     if (photoProblem) p.push(photoProblem);
-    if (capture.gpsLat == null) p.push("GPS location of the holding (capture it at the site)");
+    // An agency operator corrects from the office: no site GPS (optional if taken).
+    if (capture.gpsLat == null && !agencyOp) p.push("GPS location of the holding (capture it at the site)");
     return p;
   }
   const problems = found ? surveyProblems() : [];
@@ -305,7 +312,7 @@ function ReportPropertyDiscrepancyContent() {
       <main className="mx-auto max-w-3xl px-6 py-10">
         <h1 className="mb-1 flex items-center gap-2 text-2xl font-semibold text-slate-900">
           <AlertTriangle className="h-6 w-6" />
-          {surveyWork ? "Property Survey" : isOld ? "Old Holding Survey Entry" : "Report Property Discrepancy"}
+          {surveyWork ? "Property Survey" : isOld ? "Old Holding Survey Entry" : agencyOp ? "Holding Correction" : "Report Property Discrepancy"}
         </h1>
         <p className="mb-6 text-sm text-slate-500">
           {surveyWork ? (
@@ -322,6 +329,14 @@ function ReportPropertyDiscrepancyContent() {
               Manager, DMC and Commissioner.{" "}
               <Link href="/admin/old-records" className="font-semibold text-nnm-blue underline">
                 Back to Old Records (MIG)
+              </Link>
+            </>
+          ) : agencyOp ? (
+            <>
+              Search the holding and enter its complete corrected details, with the reason. The correction goes straight to the Deputy
+              Municipal Commissioner and the Municipal Commissioner - either one approves it, and only then does the record change.{" "}
+              <Link href="/admin/my-discrepancy-reports" className="font-semibold text-nnm-blue underline">
+                My corrections
               </Link>
             </>
           ) : (
@@ -354,7 +369,9 @@ function ReportPropertyDiscrepancyContent() {
                 </Link>
               </>
             ) : (
-              "Submitted for review. Nothing changes on the record until all four stages approve it."
+              agencyOp
+                ? "Correction sent to the DMC / Municipal Commissioner. Nothing changes on the record until one of them approves it."
+                : "Submitted for review. Nothing changes on the record until all four stages approve it."
             )}
           </div>
         )}

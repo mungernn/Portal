@@ -573,7 +573,7 @@ export async function submitPayment(
 
   // The details each mode needs (bank, cheque/DD no, UPI URN, card holder and last 4 digits ...), and how it is
   // reconciled: cash at once; card/UPI/online banking stay "reconciliation pending" until the Project Manager and the
-  // Tax Daroga reconcile them; a cheque/DD also keeps the notice ON HOLD with a provisional receipt meanwhile.
+  // City Manager reconcile them; a cheque/DD also keeps the notice ON HOLD with a provisional receipt meanwhile.
   const details = validatePaymentDetails(input);
   const rule = reconciliationRule(input.paymentMode);
   const provisional = rule === "hold";

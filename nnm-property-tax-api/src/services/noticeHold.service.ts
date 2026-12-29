@@ -9,7 +9,7 @@ export async function assertNoNoticeOnHold(holdingNo: string): Promise<void> {
   );
   if (rows[0]) {
     throw ApiError.badRequest(
-      `Demand notice ${rows[0].demand_no} of this holding is on hold - its cheque/DD payment (Receipt ${rows[0].settled_receipt_no ?? "-"}) is awaiting reconciliation. No new demand or payment can be taken until the Tax Daroga reconciles it.`,
+      `Demand notice ${rows[0].demand_no} of this holding is on hold - its cheque/DD payment (Receipt ${rows[0].settled_receipt_no ?? "-"}) is awaiting reconciliation. No new demand or payment can be taken until it is reconciled (Project Manager, then City Manager).`,
     );
   }
 }

@@ -46,9 +46,9 @@ export type ReconciliationRule = "auto" | "pending" | "hold" | "none";
 /** Mirrors the API: cash is reconciled at once; card/UPI/online banking stay pending; cheque/DD also hold the demand. */
 export function reconciliationRule(mode: string): ReconciliationRule {
   const m = mode.trim().toLowerCase();
-  if (m === "cash / prepaid card" || m === "cash") return "auto";
+  // Every mode is reconciled by the Project Manager and then the City Manager (Dec 2026); cheque / DD are also held.
   if (m === "cheque" || m === "demand draft" || m === "dd") return "hold";
-  if (m === "card" || m === "upi" || m === "online banking" || m === "online / upi") return "pending";
+  if (["cash / prepaid card", "cash", "card", "upi", "online banking", "online / upi", "district treasury"].includes(m)) return "pending";
   return "none";
 }
 

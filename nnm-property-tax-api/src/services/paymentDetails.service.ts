@@ -7,18 +7,18 @@ import { ApiError } from "../utils/ApiError";
 export const PAYMENT_MODES = ["Cash / Prepaid Card", "Card", "UPI", "Cheque", "Demand Draft", "Online Banking", "District Treasury"] as const;
 
 /**
- * auto    - reconciled at collection (cash)
- * pending - "reconciliation pending" until the Project Manager and then the Tax Daroga reconcile it (card, UPI, online banking)
+ * auto    - reconciled at collection (no mode since Dec 2026)
+ * pending - "reconciliation pending" until the Project Manager verifies the credit and the City Manager reconciles it
+ *           (every mode since Dec 2026: cash, card, UPI, online banking, District Treasury - the receipt itself is final)
  * hold    - as pending, and the demand notice stays ON HOLD with a PROVISIONAL receipt (cheque, DD)
- * none    - outside this workflow (District Treasury, and old mode names)
+ * none    - outside this workflow (old mode names on historical receipts)
  */
 export type ReconciliationRule = "auto" | "pending" | "hold" | "none";
 
 export function reconciliationRule(paymentMode: string): ReconciliationRule {
   const m = paymentMode.trim().toLowerCase();
-  if (m === "cash / prepaid card" || m === "cash") return "auto";
   if (m === "cheque" || m === "demand draft" || m === "dd") return "hold";
-  if (m === "card" || m === "upi" || m === "online banking" || m === "online / upi") return "pending";
+  if (["cash / prepaid card", "cash", "card", "upi", "online banking", "online / upi", "district treasury"].includes(m)) return "pending";
   return "none";
 }
 

@@ -152,10 +152,13 @@ export default function PropertyDiscrepancyRequestDetailPage() {
     return <div className="flex min-h-screen items-center justify-center text-sm text-slate-400">Loading…</div>;
   }
 
-  // The Tax Daroga holds concurrent power at the Tax Surveyor's stage - either of them can act there.
+  // The Tax Daroga holds concurrent power at the Tax Surveyor's stage - either of them can act there. An agency operator's
+  // correction waits at the DMC, and the Municipal Commissioner may decide it too.
   const atMyDesk =
     !!detail &&
-    (detail.request.current_stage === admin.role || (detail.request.current_stage === "tax_surveyor" && admin.role === "tax_daroga"));
+    (detail.request.current_stage === admin.role ||
+      (detail.request.current_stage === "tax_surveyor" && admin.role === "tax_daroga") ||
+      (detail.request.purpose === "agency" && detail.request.current_stage === "deputy_commissioner" && admin.role === "commissioner"));
   const photoKinds = !detail
     ? []
     : (
@@ -196,6 +199,11 @@ export default function PropertyDiscrepancyRequestDetailPage() {
             <div className="flex items-start justify-between rounded-xl border border-slate-200 bg-white p-6">
               <div>
                 <p className="font-mono text-lg font-semibold text-slate-900">{detail.request.holding_no}</p>
+                {detail.request.purpose === "agency" && (
+                  <p className="mt-1 inline-block rounded bg-amber-50 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    Correction raised by the agency operator - for the DMC or the Municipal Commissioner (either one) to decide.
+                  </p>
+                )}
                 {detail.request.purpose === "survey" && (
                   <p className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-nnm-blue">
                     Property Survey Worklist - survey by the ward&apos;s Tax Surveyor. The Tax Daroga can correct the overall details (plot
@@ -208,7 +216,11 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                 </p>
                 <p className="mt-2 text-sm text-slate-700">
                   <span className="font-medium">
-                    {detail.request.purpose === "survey" ? "Surveyor's remarks:" : "What the Tax Collector found:"}
+                    {detail.request.purpose === "survey"
+                      ? "Surveyor's remarks:"
+                      : detail.request.purpose === "agency"
+                        ? "Correction and reason:"
+                        : "What the Tax Collector found:"}
                   </span>{" "}
                   {detail.request.discrepancy_notes}
                 </p>
@@ -309,8 +321,17 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                       )}
                       <div>
                         <p className="text-slate-700">
-                          <span className="font-medium">{ADMIN_ROLE_LABELS[a.stage]}</span> ({a.admin_display_name}){" "}
-                          {DECISION_LABELS[a.decision] ?? a.decision} - {new Date(a.decided_at).toLocaleString("en-IN")}
+                          <span className="font-medium">
+                            {detail.request.purpose === "agency" && a.decision === "submitted"
+                              ? "Agency Operator"
+                              : detail.request.purpose === "agency" &&
+                                  a.stage === "deputy_commissioner" &&
+                                  /^(Approved by|By) the Municipal Commissioner/.test(a.notes ?? "")
+                                ? "Municipal Commissioner"
+                                : ADMIN_ROLE_LABELS[a.stage]}
+                          </span>{" "}
+                          ({a.admin_display_name}) {DECISION_LABELS[a.decision] ?? a.decision} -{" "}
+                          {new Date(a.decided_at).toLocaleString("en-IN")}
                         </p>
                         {a.notes && <p className="text-slate-500">&ldquo;{a.notes}&rdquo;</p>}
                       </div>
@@ -332,7 +353,8 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                     : detail.request.current_stage === "tax_surveyor" && admin.role === "tax_daroga"
                       ? "This is still with the Tax Surveyor - as Tax Daroga you can act on it directly; approving sends it straight to the City Manager."
                       : "Approving sends this to the next desk."}{" "}
-                  If the entries are substantially wrong, revert it to the Tax Collector instead of correcting it yourself.
+                  If the entries are substantially wrong, revert it to{" "}
+                  {detail.request.purpose === "agency" ? "the agency operator" : "the Tax Collector"} instead of correcting it yourself.
                 </p>
                 <textarea
                   value={notes}

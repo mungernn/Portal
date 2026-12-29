@@ -4,7 +4,7 @@ import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
 import { listCollectorsForDate, listReceiptsForBulkPrint } from "../services/bulkReceipt.service";
 import { correctPaymentDetails, listPaymentDetailCorrections } from "../services/paymentDetailCorrection.service";
-import { bounceInstrument, listInstruments, instrumentCounts, pmVerifyInstrument, reconcileInstrument } from "../services/instrumentReconciliation.service";
+import { bounceInstrument, bulkInstrumentAction, listInstruments, instrumentCounts, pmVerifyInstrument, reconcileInstrument } from "../services/instrumentReconciliation.service";
 
 const dateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Dates must be YYYY-MM-DD.");
 
@@ -52,7 +52,7 @@ export const postPmVerifyInstrument = asyncHandler(async (req: Request, res: Res
   res.status(200).json({ ok: true });
 });
 
-/** POST /api/v1/admin/instrument-reconciliation/:receiptNo/reconcile - Tax Daroga, after the Project Manager. */
+/** POST /api/v1/admin/instrument-reconciliation/:receiptNo/reconcile - City Manager, after the Project Manager. */
 export const postReconcileInstrument = asyncHandler(async (req: Request, res: Response) => {
   const r = receiptParam.safeParse(req.params.receiptNo);
   const b = actionBody.safeParse(req.body ?? {});
@@ -61,7 +61,7 @@ export const postReconcileInstrument = asyncHandler(async (req: Request, res: Re
   res.status(200).json({ ok: true });
 });
 
-/** POST /api/v1/admin/instrument-reconciliation/:receiptNo/bounce - Project Manager or Tax Daroga. */
+/** POST /api/v1/admin/instrument-reconciliation/:receiptNo/bounce - Project Manager or City Manager. */
 export const postBounceInstrument = asyncHandler(async (req: Request, res: Response) => {
   const r = receiptParam.safeParse(req.params.receiptNo);
   const b = z.object({ reason: z.string().trim().min(3, "Give the reason.").max(200) }).safeParse(req.body ?? {});
@@ -106,4 +106,16 @@ export const getPaymentDetailCorrections = asyncHandler(async (req: Request, res
   const r = receiptParam.safeParse(req.params.receiptNo);
   if (!r.success) throw ApiError.badRequest("Invalid receipt number.");
   res.json(await listPaymentDetailCorrections(r.data));
+});
+
+/** POST /api/v1/admin/instrument-reconciliation/bulk { action: "pm-verify" | "reconcile", receiptNos, remarks? } */
+export const postBulkInstrumentAction = asyncHandler(async (req: Request, res: Response) => {
+  const b = z
+    .object({ action: z.enum(["pm-verify", "reconcile"]), receiptNos: z.array(z.string().trim().min(1).max(40)).min(1).max(500), remarks: z.string().max(200).nullish() })
+    .safeParse(req.body ?? {});
+  if (!b.success) throw ApiError.badRequest("Select the receipts.");
+  const role = req.admin?.role;
+  if ((b.data.action === "pm-verify" && role !== "agency_project_manager") || (b.data.action === "reconcile" && role !== "city_manager"))
+    throw new ApiError(403, b.data.action === "pm-verify" ? "Only the Project Manager verifies." : "Only the City Manager reconciles.");
+  res.json(await bulkInstrumentAction(b.data.action, b.data.receiptNos, actor(req), b.data.remarks || null));
 });
