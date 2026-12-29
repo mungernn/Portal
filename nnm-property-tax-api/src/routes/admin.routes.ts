@@ -1,3 +1,4 @@
+import * as taxChangeCtl from "../controllers/taxChangeReport.controller";
 import * as usageReclassCtl from "../controllers/usageReclass.controller";
 import * as gisCtl from "../controllers/gisMapping.controller";
 import { getTransfers, postTransfer, postTransferApprove, postTransferPreview, postTransferReject } from "../controllers/receiptTransfer.controller";
@@ -1242,6 +1243,13 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// Annual tax now vs the old system's (imported) data.
+{
+  const ROLES = requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga");
+  adminRouter.get("/reports/tax-change", ROLES, taxChangeCtl.getTaxChange);
+  adminRouter.get("/reports/tax-change.xlsx", ROLES, taxChangeCtl.exportTaxChange);
+}
+
 // Usage type reclassification review (migration 231): Tax Daroga approves, City Manager gives final approval.
 {
   const VIEW = requireAdminRole("tax_daroga", "city_manager", "commissioner", "deputy_commissioner");

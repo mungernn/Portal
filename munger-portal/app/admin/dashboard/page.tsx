@@ -686,6 +686,15 @@ export default function AdminDashboardPage() {
                 </Link>
               )}
               {["tax_daroga", "city_manager", "commissioner", "deputy_commissioner"].includes(admin.role) && (
+                <Link href="/admin/tax-change-report" className={cardClass}>
+                  <span className={iconWrapClass}>
+                    <Receipt className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <h3 className="mb-1.5 text-base font-semibold text-slate-900">Tax Now vs Old Data</h3>
+                  <p className="text-sm text-slate-500">How many holdings&apos; annual tax went up or down against the imported old data, and by how much.</p>
+                </Link>
+              )}
+              {["tax_daroga", "city_manager", "commissioner", "deputy_commissioner"].includes(admin.role) && (
                 <Link href="/admin/usage-reviews" className={deskCardClass(usageReviewPending)}>
                   <span className={deskIconWrapClass(usageReviewPending)}>
                     <Receipt className="h-6 w-6" strokeWidth={1.8} />
