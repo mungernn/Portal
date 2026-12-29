@@ -37,7 +37,14 @@ export interface HoldingDocumentStatus {
   /** Who recorded it and when (latest such visit). */
   ownerDeceasedBy: string | null;
   ownerDeceasedAt: Date | null;
+  /** Documents not required for this holding (a government office building need not be photographed). */
+  waived: HoldingDocumentKey[];
+  waivedReason: string | null;
 }
+
+/** Floors used as State / Central Government offices (non-commercial), or the government institution user-charge type. */
+const GOVT_USAGE = "state and central govt offices, other than commercial undertakings";
+const GOVT_SOLID_WASTE = "State / Central non-commercial institution";
 
 export async function getHoldingDocumentStatus(holdingNo: string): Promise<HoldingDocumentStatus> {
   const { rows } = await pool.query<
@@ -60,8 +67,16 @@ export async function getHoldingDocumentStatus(holdingNo: string): Promise<Holdi
     HoldingDocumentKey,
     boolean
   >;
-  const missing = ONLINE_DOCUMENT_KEYS.filter((k) => !onFile[k]).map((k) => HOLDING_DOCUMENT_LABELS[k]);
-  const missingForCollection = COLLECTION_DOCUMENT_KEYS.filter((k) => !onFile[k]).map((k) => HOLDING_DOCUMENT_LABELS[k]);
+  // A government office building: the photo of the holding is not required (Dec 2026).
+  const { rows: govt } = await pool.query<{ govt: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM floors WHERE holding_no = $1 AND lower(trim(usage_type)) = $2)
+         OR EXISTS (SELECT 1 FROM properties WHERE holding_no = $1 AND solid_waste_charge_type = $3) AS govt`,
+    [holdingNo, GOVT_USAGE, GOVT_SOLID_WASTE],
+  );
+  const waived: HoldingDocumentKey[] = govt[0]?.govt ? ["holdingPhoto"] : [];
+  const needed = (k: HoldingDocumentKey) => !onFile[k] && !waived.includes(k);
+  const missing = ONLINE_DOCUMENT_KEYS.filter(needed).map((k) => HOLDING_DOCUMENT_LABELS[k]);
+  const missingForCollection = COLLECTION_DOCUMENT_KEYS.filter(needed).map((k) => HOLDING_DOCUMENT_LABELS[k]);
   return {
     complete: missing.length === 0,
     onFile,
@@ -71,6 +86,8 @@ export async function getHoldingDocumentStatus(holdingNo: string): Promise<Holdi
     ownerDeceased: !!r.deceased,
     ownerDeceasedBy: r.deceased_by ?? null,
     ownerDeceasedAt: r.deceased_at ?? null,
+    waived,
+    waivedReason: waived.length ? "Government office building - photo of the holding not required" : null,
   };
 }
 

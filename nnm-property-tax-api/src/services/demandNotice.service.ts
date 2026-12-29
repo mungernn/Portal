@@ -1,3 +1,4 @@
+import type { PoolClient } from "pg";
 import { pool } from "../config/db";
 import { propertyRepository } from "../repositories/property.repository";
 import { withEffectivePaidTill } from "./paidYearGuard.service";
@@ -13,7 +14,7 @@ import {
   userChargeOptional,
 } from "./charges.service";
 import { summarizeArrears, computePartPaymentOptions, pendingArrearsPeriod, assertNoMissingTaxYears, type PartPaymentOption } from "./arrears.service";
-import { parseYearStartOrNull } from "../utils/assessmentYear";
+import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils/assessmentYear";
 import { num } from "../utils/num";
 import { ApiError } from "../utils/ApiError";
 import { assertNotDisputed } from "./propertyDispute.service";
@@ -97,8 +98,18 @@ export async function generateDemandNotice(
   followsPartPaymentReceipt?: string,
   /** The solid waste user charge is optional: when the owner does not pay it now, it is left out of this notice and
    *  stays due (its paid-till year does not move), to be charged in full whenever the user charge is next paid. */
-  options?: { withoutSolidWaste?: boolean; keepReminderCount?: boolean },
+  options?: {
+    withoutSolidWaste?: boolean;
+    keepReminderCount?: boolean;
+    /** A notice backdated for a receipt transfer (migration 230): worked out as of `asOf` (rebate / late fee / arrears
+     *  penalty), dated then, never a reminder and superseding nothing (the transfer settles it at once). With `client`
+     *  it is written inside the caller's transaction; with `dryRun` only the amounts are worked out, nothing is saved. */
+    backdated?: { asOf: Date; receiptNo: string; client?: PoolClient; dryRun?: boolean };
+  },
 ): Promise<DemandNoticeResult> {
+  const backdated = options?.backdated ?? null;
+  if (backdated && (partYears !== undefined || followsPartPaymentReceipt || options?.withoutSolidWaste))
+    throw ApiError.badRequest("A backdated notice is always a full notice.");
   const stored = await propertyRepository.findByHoldingNo(holdingNo);
   if (!stored) {
     throw ApiError.notFound(`Property not found for Holding No: ${holdingNo}`);
@@ -128,7 +139,7 @@ export async function generateDemandNotice(
     );
   }
   const solidWasteCharge = leaveOutSolidWaste ? 0 : owedSolidWaste;
-  const arrears = summarizeArrears(property, stages);
+  const arrears = summarizeArrears(property, stages, backdated ? backdated.asOf : new Date());
 
   let part: PartPaymentOption | null = null;
   if (partYears !== undefined) {
@@ -144,7 +155,15 @@ export async function generateDemandNotice(
 
   const currentYearStartNum = parseYearStartOrNull(property.assessment_year);
   const netCurrentBeforeTiming = num(calc.currentTax) - num(calc.rebate);
-  const now = new Date();
+  const now = backdated ? backdated.asOf : new Date();
+  if (backdated) {
+    if (now.getTime() > Date.now()) throw ApiError.badRequest("A backdated notice cannot be dated in the future.");
+    // The holding's current assessment year is the basis of the calculation - backdating stays inside it.
+    if (currentYearStartNum === null || getCurrentAssessmentYearStartNum(now) !== currentYearStartNum)
+      throw ApiError.badRequest(
+        `A notice can be backdated only within the current assessment year (${property.assessment_year ?? "-"}), from April onwards.`,
+      );
+  }
   const timing =
     currentYearStartNum !== null
       ? calculateRebateOrLateFee(netCurrentBeforeTiming, currentYearStartNum, now)
@@ -194,7 +213,7 @@ export async function generateDemandNotice(
     rows: calc.breakdown,
   };
 
-  const demandNoNum = await demandNoticeRepository.getNextDemandNo();
+  const demandNoNum = backdated?.dryRun ? 0 : await demandNoticeRepository.getNextDemandNo(backdated?.client);
   const demandNo = String(demandNoNum);
   const dateStr = istDateStr(now);
   const formattedDemandNo = formatDocNumber(demandNo, "Demand", now);
@@ -205,7 +224,7 @@ export async function generateDemandNotice(
   // reminder immediately supersedes whatever it's reminding about —
   // but this doesn't assume that; it picks up everything currently
   // outstanding, however that came about.
-  const previousUnsettled = await demandNoticeRepository.findUnsettledForHolding(holdingNo);
+  const previousUnsettled = backdated ? [] : await demandNoticeRepository.findUnsettledForHolding(holdingNo);
   // keepReminderCount: the same demand re-issued (e.g. without the user charge, at the owner's choice online) - not a reminder.
   // Reminders count only notices actually served (signed receiving copy uploaded): since the dues were last cleared, the
   // next notice is one reminder after the latest-numbered notice that was served; notices never distributed do not
@@ -263,6 +282,7 @@ export async function generateDemandNotice(
     ...(property.assessment_year ? { currentYear: { year: property.assessment_year, included: !part && !solidWasteOnly } } : {}),
     ...(solidWasteOnly ? { solidWasteOnly: true } : {}),
     ...(followsPartPaymentReceipt ? { balanceAfterPartPaymentReceipt: followsPartPaymentReceipt } : {}),
+    ...(backdated ? { backdated: { asOf: now.toISOString(), generatedOn: new Date().toISOString(), receiptNo: backdated.receiptNo } } : {}),
   };
 
   // The whole period this notice demands: holding tax arrears (or the part-payment years), the current year when it is
@@ -279,6 +299,23 @@ export async function generateDemandNotice(
   const fyLabel = (y: number) => `${y}-${y + 1}`;
   const demandFromYear = periodStarts.length ? fyLabel(Math.min(...periodStarts)) : property.assessment_year;
   const demandUptoYear = part ? part.toYear : periodStarts.length ? fyLabel(Math.max(...periodStarts)) : property.assessment_year;
+
+  if (backdated?.dryRun) {
+    return {
+      demandNo: "",
+      formattedDemandNo: "",
+      date: dateStr,
+      generatedBy,
+      reminderNumber: 0,
+      reminderLabel: null,
+      previousUnsettledDemandNos: [],
+      verificationUrl: "",
+      property: noticeProperty as unknown as Record<string, unknown>,
+      floors,
+      taxCalc: calc,
+      totals,
+    };
+  }
 
   await demandNoticeRepository.insertDemandNotice({
     demandFromYear,
@@ -312,7 +349,8 @@ export async function generateDemandNotice(
       totals,
       previousUnsettledDemandNos: previousUnsettledDemandNosFormatted,
     },
-  });
+    backdated: backdated ? { noticeDate: now, receiptNo: backdated.receiptNo } : null,
+  }, backdated?.client);
 
   if (previousUnsettled.length > 0) {
     await demandNoticeRepository.markSuperseded(previousUnsettled.map((n) => n.demand_no));

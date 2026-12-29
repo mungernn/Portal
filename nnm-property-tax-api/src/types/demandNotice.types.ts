@@ -26,6 +26,8 @@ export interface DemandNoticeTotals {
   currentYear?: { year: string; included: boolean };
   // Set on the balance notice generated automatically right after a part payment: the receipt of that payment.
   balanceAfterPartPaymentReceipt?: string;
+  /** A notice backdated for a receipt transfer: worked out as of `asOf`, made on `generatedOn` to be settled by `receiptNo`. */
+  backdated?: { asOf: string; generatedOn: string; receiptNo: string };
   // User charge: annual amount, and the unpaid period it is demanded for (printed once, as annual x years).
   solidWaste?: { annual: string; fromYear: string; toYear: string; years: number };
 }

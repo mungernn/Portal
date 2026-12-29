@@ -38,9 +38,20 @@ export interface TransferPreview {
     ward: string | null;
     areaSqft: string | null;
     taxPaidTillYear: string | null;
-    noticeNo: string;
+    /** null: a notice backdated to backdateMonth, made when the Commissioner approves. */
+    noticeNo: string | null;
     noticeAmount: number;
     paidTillAfter: string | null;
+    backdateMonth: string | null;
+    backdateLabel: string | null;
+    breakdown: {
+      currentYearTax: number;
+      rebate: number;
+      lateFee: number;
+      arrears: number;
+      arrearsPenalty: number;
+      otherCharges: number;
+    } | null;
   };
 }
 
@@ -50,7 +61,8 @@ export interface ReceiptTransfer {
   from_holding_no: string;
   from_demand_no: string | null;
   to_holding_no: string;
-  to_demand_no: string;
+  to_demand_no: string | null;
+  backdate_month: string | null;
   amount: number;
   reason: string;
   status: "pending" | "approved" | "rejected";
@@ -72,7 +84,7 @@ export interface ReceiptTransfer {
   to_area: string | null;
 }
 
-type Ids = { receiptNo: string; toHoldingNo: string; toDemandNo: string };
+type Ids = { receiptNo: string; toHoldingNo: string; toDemandNo?: string | null; backdateMonth?: string | null };
 
 export const previewTransfer = (b: Ids) =>
   call<TransferPreview>("/preview", { method: "POST", body: JSON.stringify(b) }, "Could not check the transfer.");

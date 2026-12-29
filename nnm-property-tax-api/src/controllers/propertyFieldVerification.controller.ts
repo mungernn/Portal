@@ -80,7 +80,7 @@ export const postRecordFieldVerification = asyncHandler(async (req: Request, res
       landDocument: !!b.landDocumentPhotoBase64Data,
       register: !!b.registerPhotoBase64Data,
     };
-    const missing = COLLECTION_DOCUMENT_KEYS.filter((k) => !given[k] && !status.onFile[k]);
+    const missing = COLLECTION_DOCUMENT_KEYS.filter((k) => !given[k] && !status.onFile[k] && !status.waived.includes(k));
     if (missing.length) {
       throw ApiError.badRequest(`All of these are required: ${missing.map((k) => HOLDING_DOCUMENT_LABELS[k]).join(", ")}.`);
     }

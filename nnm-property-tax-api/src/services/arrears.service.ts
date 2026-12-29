@@ -157,9 +157,10 @@ export function computeArrearsClearance(
   return { clearedAmount, stages: finalStages, pendingStart };
 }
 
-export function summarizeArrears(property: PropertyRow, stages: TaxHistoryStageRow[]): ArrearsSummary {
+/** asOf: the date the late fee is worked out to (today, or the month of a backdated notice). */
+export function summarizeArrears(property: PropertyRow, stages: TaxHistoryStageRow[], asOf: Date = new Date()): ArrearsSummary {
   const holdingCreationYear = parseYearStartOrNull(property.holding_creation_year);
-  const lastYear = getCurrentAssessmentYearStartNum() - 1;
+  const lastYear = getCurrentAssessmentYearStartNum(asOf) - 1;
 
   if (holdingCreationYear === null) {
     return {
@@ -180,7 +181,7 @@ export function summarizeArrears(property: PropertyRow, stages: TaxHistoryStageR
   let totalPending = 0;
   let penalty = 0;
   let stagesConsidered = 0;
-  const now = new Date();
+  const now = asOf;
 
   const stagesUsed = new Set<number>();
   // One stage per year (see stageForYear) so a year covered by two stages is never charged twice.

@@ -18,6 +18,7 @@ const ROLES = ["tax_daroga", "commissioner", "city_manager", "deputy_commissione
 const inr = (n: number) => `₹${n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const dt = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }) : "-";
+const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const input = "rounded-md border border-slate-300 px-3 py-2 text-sm focus:border-nnm-blue focus:outline-none";
 
 /** Tax Daroga: receipt + correct holding + its notice -> checked -> reason -> sent to the Commissioner. */
@@ -25,11 +26,18 @@ function TransferForm({ onSent }: { onSent: (msg: string) => void }) {
   const [receiptNo, setReceiptNo] = useState("");
   const [toHoldingNo, setToHoldingNo] = useState("");
   const [toDemandNo, setToDemandNo] = useState("");
+  // "notice": an existing notice of the correct holding; "backdate": a notice backdated to a month, made on approval.
+  const [mode, setMode] = useState<"notice" | "backdate">("notice");
+  const [month, setMonth] = useState("");
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<TransferPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const ids = { receiptNo: receiptNo.trim(), toHoldingNo: toHoldingNo.trim(), toDemandNo: toDemandNo.trim() };
+  const ids = {
+    receiptNo: receiptNo.trim(),
+    toHoldingNo: toHoldingNo.trim(),
+    ...(mode === "notice" ? { toDemandNo: toDemandNo.trim() } : { toDemandNo: null, backdateMonth: month || null }),
+  };
 
   async function check() {
     setError(null);
@@ -60,9 +68,11 @@ function TransferForm({ onSent }: { onSent: (msg: string) => void }) {
     <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
       <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-600">
         <li>
-          Generate the demand notice of the <b>correct</b> holding as usual (do not take payment).
+          Either use a demand notice of the <b>correct</b> holding - its notice of the time of the payment can be used even if later
+          reminders have superseded it - or, when it had no notice then, choose a <b>backdated notice</b> for a month up to the month of the
+          payment (leave the month blank for the payment&apos;s own month). Its amount is worked out as of that month; the notice is made
+          when the Municipal Commissioner approves and is settled by the receipt at once.
         </li>
-        <li>Enter the receipt number, the correct holding number and that notice&apos;s number, and check.</li>
         <li>The transfer is allowed only when the notice amount equals the receipt amount exactly.</li>
       </ol>
       <div className="flex flex-wrap items-end gap-2">
@@ -88,20 +98,57 @@ function TransferForm({ onSent }: { onSent: (msg: string) => void }) {
             className={`${input} mt-1 block w-44`}
           />
         </label>
-        <label className="text-sm text-slate-700">
-          Its demand notice number
-          <input
-            value={toDemandNo}
-            onChange={(e) => {
-              setToDemandNo(e.target.value);
-              setPreview(null);
-            }}
-            className={`${input} mt-1 block w-40`}
-          />
-        </label>
+        <fieldset className="text-sm text-slate-700">
+          <legend className="sr-only">Notice of the correct holding</legend>
+          <div className="mb-1 flex gap-3">
+            {(
+              [
+                ["notice", "Existing notice"],
+                ["backdate", "Backdated notice"],
+              ] as const
+            ).map(([m, l]) => (
+              <label key={m} className="flex items-center gap-1">
+                <input
+                  type="radio"
+                  name="noticeMode"
+                  checked={mode === m}
+                  onChange={() => {
+                    setMode(m);
+                    setPreview(null);
+                  }}
+                />
+                {l}
+              </label>
+            ))}
+          </div>
+          {mode === "notice" ? (
+            <input
+              value={toDemandNo}
+              onChange={(e) => {
+                setToDemandNo(e.target.value);
+                setPreview(null);
+              }}
+              aria-label="Its demand notice number"
+              placeholder="Demand notice no."
+              className={`${input} block w-44`}
+            />
+          ) : (
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => {
+                setMonth(e.target.value);
+                setPreview(null);
+              }}
+              aria-label="Month to backdate the notice to"
+              title="Leave blank for the month the payment was made"
+              className={`${input} block w-44`}
+            />
+          )}
+        </fieldset>
         <button
           onClick={check}
-          disabled={busy || !ids.receiptNo || !ids.toHoldingNo || !ids.toDemandNo}
+          disabled={busy || !ids.receiptNo || !ids.toHoldingNo || (mode === "notice" && !ids.toDemandNo)}
           className="inline-flex items-center gap-1.5 rounded-md bg-nnm-blue px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
         >
           {busy && !preview ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />} Check
@@ -139,9 +186,28 @@ function TransferForm({ onSent }: { onSent: (msg: string) => void }) {
               <p>
                 {preview.to.ownerName} · Ward {preview.to.ward ?? "-"} · {preview.to.areaSqft ?? "-"} sq ft
               </p>
-              <p className="mt-1">
-                Notice {preview.to.noticeNo}: {inr(preview.to.noticeAmount)} - settled by this receipt
-              </p>
+              {preview.to.noticeNo ? (
+                <p className="mt-1">
+                  Notice {preview.to.noticeNo}: {inr(preview.to.noticeAmount)} - settled by this receipt
+                </p>
+              ) : (
+                <div className="mt-1">
+                  <p>
+                    Backdated notice as of <b>{preview.to.backdateLabel}</b>: {inr(preview.to.noticeAmount)} - made on approval and settled
+                    by this receipt
+                  </p>
+                  {preview.to.breakdown && (
+                    <p className="mt-0.5 text-xs text-slate-600">
+                      Current year {inr(preview.to.breakdown.currentYearTax)}
+                      {preview.to.breakdown.rebate ? `, rebate ${inr(preview.to.breakdown.rebate)}` : ""}
+                      {preview.to.breakdown.lateFee ? `, late fee ${inr(preview.to.breakdown.lateFee)}` : ""} · arrears{" "}
+                      {inr(preview.to.breakdown.arrears)}
+                      {preview.to.breakdown.arrearsPenalty ? ` + penalty ${inr(preview.to.breakdown.arrearsPenalty)}` : ""} · other charges{" "}
+                      {inr(preview.to.breakdown.otherCharges)}
+                    </p>
+                  )}
+                </div>
+              )}
               <p className="mt-1">
                 Paid till: {preview.to.taxPaidTillYear ?? "-"} → <b>{preview.to.paidTillAfter ?? "-"}</b>
               </p>
@@ -219,7 +285,9 @@ function TransferCard({ t, isComm, onDone }: { t: ReceiptTransfer; isComm: boole
         <ArrowRight className="h-4 w-4 text-slate-400" />
         <span className="font-mono font-semibold text-green-700">{t.to_holding_no}</span>
         <span className="text-xs text-slate-500">
-          ({t.to_owner ?? "-"}, ward {t.to_ward ?? "-"}, {t.to_area ?? "-"} sq ft) - notice {t.to_demand_no}
+          ({t.to_owner ?? "-"}, ward {t.to_ward ?? "-"}, {t.to_area ?? "-"} sq ft) -{" "}
+          {t.to_demand_no ? `notice ${t.to_demand_no}` : "backdated notice"}
+          {t.backdate_month ? ` (backdated to ${monthName(t.backdate_month)}${t.to_demand_no ? "" : ", made on approval"})` : ""}
         </span>
       </p>
       <p>

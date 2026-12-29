@@ -120,6 +120,16 @@ export function NoticeView({
           </div>
         )}
 
+        {t.backdated && (
+          <div className="mt-1.5 rounded border border-amber-500 bg-amber-50 px-3 py-1 text-[11px] leading-snug text-amber-900">
+            <b>BACKDATED NOTICE.</b> Worked out as of{" "}
+            {new Date(t.backdated.asOf).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })} and
+            made on {new Date(t.backdated.generatedOn).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })}{" "}
+            on the Municipal Commissioner&apos;s approval, to be settled by Receipt No {t.backdated.receiptNo} (paid against a wrongly entered holding number and
+            transferred to this holding).
+          </div>
+        )}
+
         {/* Not-a-receipt banner */}
         <div className="mt-1.5 rounded border border-red-700 bg-red-50 px-2 py-1 text-center text-[10.5px] font-bold text-red-700">
           THIS IS NOT THE PAYMENT RECEIPT. KINDLY COLLECT THE PAYMENT RECEIPT WHEN YOU PAY THE TAX.

@@ -175,7 +175,8 @@ export function FieldVerificationCapture({
     landDocument: !!state.landDocumentFile,
     register: !!state.registerFile,
   };
-  const stillMissing = mandatory ? REQUIRED.filter((r) => !documentStatus?.onFile[r.key] && !given[r.key]) : [];
+  const waived = (k: HoldingDocumentKey) => !!documentStatus?.waived?.includes(k);
+  const stillMissing = mandatory ? REQUIRED.filter((r) => !documentStatus?.onFile[r.key] && !given[r.key] && !waived(r.key)) : [];
 
   async function handleSave() {
     if (!state.ownerDeceased && state.aadhaarNumber && !isValidAadhaar(state.aadhaarNumber)) {
@@ -270,10 +271,17 @@ export function FieldVerificationCapture({
                   return (
                     <li
                       key={r.key}
-                      className={`flex items-center gap-1.5 ${ok ? "text-green-700" : given[r.key] ? "text-nnm-blue" : "text-red-700"}`}
+                      className={`flex items-center gap-1.5 ${ok ? "text-green-700" : given[r.key] ? "text-nnm-blue" : waived(r.key) ? "text-slate-500" : "text-red-700"}`}
                     >
                       <CheckCircle2 className={`h-3.5 w-3.5 ${ok || given[r.key] ? "" : "opacity-30"}`} />
-                      {r.label} - {ok ? "on file" : given[r.key] ? "captured, not saved yet" : "required"}
+                      {r.label} -{" "}
+                      {ok
+                        ? "on file"
+                        : given[r.key]
+                          ? "captured, not saved yet"
+                          : waived(r.key)
+                            ? "not required (government building)"
+                            : "required"}
                     </li>
                   );
                 })}
@@ -383,7 +391,7 @@ export function FieldVerificationCapture({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <PhotoSlot
-              label="Holding Photo"
+              label={mandatory && waived("holdingPhoto") ? "Holding Photo (optional - government building)" : "Holding Photo"}
               icon={<Camera className="h-5 w-5" />}
               file={state.holdingFile}
               onChange={(f) => setState((s) => ({ ...s, holdingFile: f }))}

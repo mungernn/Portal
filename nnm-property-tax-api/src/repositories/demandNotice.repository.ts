@@ -102,8 +102,8 @@ export const demandNoticeRepository = {
   },
 
   /** Port of getNextDemandNo_() — auto-increments off the highest numeric demand_no on file, independent of receipt numbering. */
-  async getNextDemandNo(): Promise<number> {
-    const { rows } = await pool.query<{ max: string | null }>(
+  async getNextDemandNo(client: Pool | PoolClient = pool): Promise<number> {
+    const { rows } = await client.query<{ max: string | null }>(
       `SELECT max(demand_no::bigint) AS max FROM demand_notices WHERE demand_no ~ '^[0-9]+$'`,
     );
     const lastNum = rows[0]?.max ? parseInt(rows[0].max, 10) : NaN;
@@ -135,16 +135,19 @@ export const demandNoticeRepository = {
     paidThroughYear?: string | null;
     demandFromYear?: string | null;
     demandUptoYear?: string | null;
-  }): Promise<void> {
-    await pool.query(
+    /** A backdated notice (receipt transfer): dated as of this instant, made now for this receipt. */
+    backdated?: { noticeDate: Date; receiptNo: string } | null;
+  }, client: Pool | PoolClient = pool): Promise<void> {
+    await client.query(
       `INSERT INTO demand_notices (
         demand_no, holding_no, notice_date, generated_by, arv,
         current_year_tax_net, previous_years_tax_base, total_fine_amount,
         other_charges, total_amount_demanded, assessment_year,
         reminder_number, previous_unsettled_demand_nos, floor_breakdown,
         area_rebate, area_rebate_reason, snapshot, part_payment, paid_through_year, vacant_arv,
-        demand_from_year, demand_upto_year
-      ) VALUES ($1,$2, now(), $3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)`,
+        demand_from_year, demand_upto_year, backdated_for_receipt, backdated_created_at
+      ) VALUES ($1,$2, COALESCE($22::timestamptz, now()), $3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,
+                $23, CASE WHEN $22::timestamptz IS NULL THEN NULL ELSE now() END)`,
       [
         row.demandNo,
         row.holdingNo,
@@ -167,6 +170,8 @@ export const demandNoticeRepository = {
         row.vacantArv,
         row.demandFromYear ?? null,
         row.demandUptoYear ?? null,
+        row.backdated?.noticeDate ?? null,
+        row.backdated?.receiptNo ?? null,
       ],
     );
   },
@@ -223,13 +228,15 @@ export const demandNoticeRepository = {
    * is effectively settled by being superseded, not by payment - it
    * must never be payable directly either.
    */
-  async markSettled(demandNo: string, receiptNo: string, client: Pool | PoolClient = pool): Promise<DemandNoticeRow | null> {
+  /** allowSuperseded: a receipt transfer may settle the correct holding's notice of that time even though later reminders
+   *  have superseded it since (it is then no longer superseded - it is the one that was paid). */
+  async markSettled(demandNo: string, receiptNo: string, client: Pool | PoolClient = pool, allowSuperseded = false): Promise<DemandNoticeRow | null> {
     const { rows } = await client.query<DemandNoticeRow>(
       `UPDATE demand_notices
-       SET settled = TRUE, settled_receipt_no = $2, settled_at = now()
-       WHERE demand_no = $1 AND settled = FALSE AND cancelled = FALSE AND superseded = FALSE
+       SET settled = TRUE, settled_receipt_no = $2, settled_at = now(), superseded = FALSE
+       WHERE demand_no = $1 AND settled = FALSE AND cancelled = FALSE AND (superseded = FALSE OR $3)
        RETURNING *`,
-      [demandNo, receiptNo],
+      [demandNo, receiptNo, allowSuperseded],
     );
     return rows[0] ?? null;
   },

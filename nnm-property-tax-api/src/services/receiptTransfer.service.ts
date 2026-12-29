@@ -4,7 +4,8 @@ import { ApiError } from "../utils/ApiError";
 import { parseYearStartOrNull } from "../utils/assessmentYear";
 import { propertyRepository } from "../repositories/property.repository";
 import { paymentRepository, type TransactionRow } from "../repositories/payment.repository";
-import { demandNoticeRepository } from "../repositories/demandNotice.repository";
+import { demandNoticeRepository, type DemandNoticeRow } from "../repositories/demandNotice.repository";
+import { generateDemandNotice } from "./demandNotice.service";
 import { cancellationRequestRepository } from "../repositories/cancellationRequest.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
 import { computeArrearsClearance } from "./arrears.service";
@@ -31,8 +32,8 @@ async function loadReceipt(receiptNo: string) {
   return txn;
 }
 
-/** Everything that must hold for the transfer, checked when it is entered and again when it is approved. */
-async function check(txn: TransactionRow, toHoldingRaw: string, toDemandNo: string) {
+/** Everything about the receipt and the two holdings that must hold, checked when entered and again when approved. */
+async function checkReceipt(txn: TransactionRow, toHoldingRaw: string) {
   const toHoldingNo = toHoldingRaw.trim().toUpperCase();
   if (toHoldingNo === txn.holding_no.toUpperCase()) throw ApiError.badRequest("The correct holding is the same as the one on the receipt.");
   const [from, to] = await Promise.all([
@@ -58,28 +59,88 @@ async function check(txn: TransactionRow, toHoldingRaw: string, toDemandNo: stri
     throw ApiError.badRequest(
       `Holding ${txn.holding_no} has a later receipt (${later[0].receipt_no}) - that has to be dealt with before this one can be moved.`,
     );
-
-  const notice = await demandNoticeRepository.findByDemandNo(toDemandNo.trim());
-  if (!notice || notice.holding_no.toUpperCase() !== toHoldingNo)
-    throw ApiError.notFound(`Demand notice ${toDemandNo} is not a notice of holding ${toHoldingNo}.`);
-  if (notice.settled) throw ApiError.badRequest(`Demand notice ${toDemandNo} is already paid.`);
-  if (notice.cancelled || notice.superseded)
-    throw ApiError.badRequest(
-      `Demand notice ${toDemandNo} is ${notice.cancelled ? "cancelled" : "superseded by a newer notice"} - use the holding's current notice.`,
-    );
-  if (notice.on_hold) throw ApiError.badRequest(`Demand notice ${toDemandNo} is on hold.`);
-  if (!notice.assessment_year) throw ApiError.badRequest(`Demand notice ${toDemandNo} has no assessment year - generate a fresh notice.`);
-  const receiptAmount = num(txn.amount_received);
-  const noticeAmount = num(notice.total_amount_demanded);
-  if (receiptAmount !== noticeAmount)
-    throw ApiError.badRequest(
-      `The amounts do not match: receipt ${txn.receipt_no} is ₹${receiptAmount.toLocaleString("en-IN")}, demand notice ${toDemandNo} of ${toHoldingNo} is ₹${noticeAmount.toLocaleString("en-IN")}. A transfer is allowed only when they are equal.`,
-    );
   const fromNotice = txn.demand_no ? await demandNoticeRepository.findByDemandNo(txn.demand_no) : null;
-  return { from, to, notice, fromNotice, toHoldingNo, amount: receiptAmount };
+  return { from, to, fromNotice, toHoldingNo, amount: num(txn.amount_received) };
 }
 
-const SUMMARY = `t.id, t.receipt_no, t.from_holding_no, t.from_demand_no, t.to_holding_no, t.to_demand_no, t.amount::float8 AS amount, t.reason, t.status,
+/** The correct holding must not have paid anything since the notice the receipt is to settle - settling an older notice
+ *  then would charge the same years twice. */
+async function assertNothingPaidSince(toHoldingNo: string, since: Date, label: string) {
+  const { rows } = await pool.query<{ receipt_no: string }>(
+    `SELECT receipt_no FROM transactions WHERE holding_no = $1 AND NOT cancelled AND txn_date >= $2 ORDER BY txn_date LIMIT 1`,
+    [toHoldingNo, since],
+  );
+  if (rows[0])
+    throw ApiError.badRequest(
+      `Holding ${toHoldingNo} has paid since demand notice ${label} (receipt ${rows[0].receipt_no}) - that notice can no longer be settled. Use a backdated notice or the current notice.`,
+    );
+}
+
+/** The correct holding's notice the receipt is to settle: payable, and for exactly the receipt's amount. */
+function checkNotice(notice: DemandNoticeRow | null, label: string, toHoldingNo: string, txn: TransactionRow) {
+  if (!notice || notice.holding_no.toUpperCase() !== toHoldingNo)
+    throw ApiError.notFound(`Demand notice ${label} is not a notice of holding ${toHoldingNo}.`);
+  if (notice.settled) throw ApiError.badRequest(`Demand notice ${label} is already paid.`);
+  // A notice superseded by later reminders is fine: it is usually the one of the time of the payment (the mistake comes
+  // to light much later). A cancelled one is not.
+  if (notice.cancelled) throw ApiError.badRequest(`Demand notice ${label} is cancelled.`);
+  if (notice.on_hold) throw ApiError.badRequest(`Demand notice ${label} is on hold.`);
+  if (!notice.assessment_year) throw ApiError.badRequest(`Demand notice ${label} has no assessment year - generate a fresh notice.`);
+  assertSameAmount(txn, num(notice.total_amount_demanded), `demand notice ${label}`, toHoldingNo);
+  return notice;
+}
+
+function assertSameAmount(txn: TransactionRow, noticeAmount: number, what: string, toHoldingNo: string) {
+  const receiptAmount = num(txn.amount_received);
+  if (receiptAmount !== num(noticeAmount))
+    throw ApiError.badRequest(
+      `The amounts do not match: receipt ${txn.receipt_no} is ₹${receiptAmount.toLocaleString("en-IN")}, ${what} of ${toHoldingNo} is ₹${num(noticeAmount).toLocaleString("en-IN")}. A transfer is allowed only when they are equal.`,
+    );
+}
+
+const istMonth = (d: Date) => new Date(d.getTime() + 330 * 60000).toISOString().slice(0, 7);
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+
+/** The instant a backdated notice is dated: the 1st of the chosen month (10 am IST), never after the receipt itself.
+ *  The month may not be later than the month the payment was made. */
+function backdateInstant(txn: TransactionRow, monthIn: string | null | undefined): { ym: string; asOf: Date } {
+  const receiptMonth = istMonth(new Date(txn.txn_date));
+  const ym = (monthIn || receiptMonth).slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(ym)) throw ApiError.badRequest("Choose the month for the backdated notice.");
+  if (ym > receiptMonth) throw ApiError.badRequest(`The backdated notice cannot be later than the payment (${monthLabel(receiptMonth)}).`);
+  const first = new Date(`${ym}-01T10:00:00+05:30`);
+  const paid = new Date(txn.txn_date);
+  return { ym, asOf: first.getTime() < paid.getTime() ? first : new Date(paid.getTime() - 60000) };
+}
+
+/** What a backdated notice of the correct holding would demand, as of the chosen month (nothing saved). */
+async function backdatedAmount(txn: TransactionRow, toHoldingNo: string, month: string | null | undefined, by: string) {
+  const { ym, asOf } = backdateInstant(txn, month);
+  const r = await generateDemandNotice(toHoldingNo, by, undefined, undefined, {
+    backdated: { asOf, receiptNo: txn.receipt_no, dryRun: true },
+  });
+  const t = r.totals;
+  return {
+    ym,
+    asOf,
+    amount: num(t.grandTotal),
+    breakdown: {
+      currentYearTax: num(t.currentTaxBase),
+      rebate: num(t.currentTaxRebate),
+      lateFee: num(t.totalFineAmount),
+      arrears: num(t.yearWiseArrears),
+      arrearsPenalty: num(t.penalty),
+      otherCharges: num(t.otherCharges),
+    },
+    assessmentYear: (r.property as { assessment_year?: string | null }).assessment_year ?? null,
+  };
+}
+
+type Target = { toDemandNo?: string | null; backdateMonth?: string | null };
+const wantsBackdate = (t: Target) => !t.toDemandNo?.trim();
+
+const SUMMARY = `t.id, t.receipt_no, t.from_holding_no, t.from_demand_no, t.to_holding_no, t.to_demand_no, to_char(t.backdate_month, 'YYYY-MM') AS backdate_month, t.amount::float8 AS amount, t.reason, t.status,
   t.entered_by_name, t.entered_at, t.decided_by_name, t.decided_at, t.decision_remarks, t.from_paid_till_before, t.from_paid_till_after,
   tx.txn_date, tx.payment_mode, tx.instrument_no,
   pf.owner_name AS from_owner, pf.ward AS from_ward, pf.area_sqft AS from_area,
@@ -87,10 +148,47 @@ const SUMMARY = `t.id, t.receipt_no, t.from_holding_no, t.from_demand_no, t.to_h
 const FROM = `receipt_transfers t LEFT JOIN transactions tx ON tx.receipt_no = t.receipt_no
   LEFT JOIN properties pf ON pf.holding_no = t.from_holding_no LEFT JOIN properties pt ON pt.holding_no = t.to_holding_no`;
 
-/** Tax Daroga: what the transfer would do, checked - before it is entered. */
-export async function previewTransfer(receiptNo: string, toHoldingNo: string, toDemandNo: string) {
+/** Tax Daroga: what the transfer would do, checked - before it is entered. Either an existing notice of the correct
+ *  holding, or (no notice number) a notice backdated to a month, made when the Commissioner approves. */
+export async function previewTransfer(receiptNo: string, toHoldingNo: string, target: Target, by = "preview") {
   const txn = await loadReceipt(receiptNo);
-  const c = await check(txn, toHoldingNo, toDemandNo);
+  const c = await checkReceipt(txn, toHoldingNo);
+  let to: {
+    noticeNo: string | null;
+    noticeAmount: number;
+    paidTillAfter: string | null;
+    backdateMonth: string | null;
+    backdateLabel: string | null;
+    breakdown: unknown;
+  };
+  if (wantsBackdate(target)) {
+    const b = await backdatedAmount(txn, c.toHoldingNo, target.backdateMonth, by);
+    assertSameAmount(txn, b.amount, `a notice backdated to ${monthLabel(b.ym)}`, c.toHoldingNo);
+    to = {
+      noticeNo: null,
+      noticeAmount: b.amount,
+      paidTillAfter: b.assessmentYear,
+      backdateMonth: b.ym,
+      backdateLabel: monthLabel(b.ym),
+      breakdown: b.breakdown,
+    };
+  } else {
+    const n = checkNotice(
+      await demandNoticeRepository.findByDemandNo(target.toDemandNo!.trim()),
+      target.toDemandNo!.trim(),
+      c.toHoldingNo,
+      txn,
+    );
+    if (n.superseded) await assertNothingPaidSince(c.toHoldingNo, n.notice_date, n.demand_no);
+    to = {
+      noticeNo: n.demand_no,
+      noticeAmount: num(n.total_amount_demanded),
+      paidTillAfter: n.part_payment && n.paid_through_year ? n.paid_through_year : n.assessment_year,
+      backdateMonth: null,
+      backdateLabel: null,
+      breakdown: null,
+    };
+  }
   const fromAdvancedTo = c.fromNotice
     ? c.fromNotice.part_payment && c.fromNotice.paid_through_year
       ? c.fromNotice.paid_through_year
@@ -122,33 +220,34 @@ export async function previewTransfer(receiptNo: string, toHoldingNo: string, to
       ward: c.to.ward,
       areaSqft: c.to.area_sqft,
       taxPaidTillYear: c.to.tax_paid_till_year,
-      noticeNo: c.notice.demand_no,
-      noticeAmount: num(c.notice.total_amount_demanded),
-      paidTillAfter: c.notice.part_payment && c.notice.paid_through_year ? c.notice.paid_through_year : c.notice.assessment_year,
+      ...to,
     },
   };
 }
 
 export async function submitTransfer(
   admin: AdminTokenPayload,
-  input: { receiptNo: string; toHoldingNo: string; toDemandNo: string; reason: string },
+  input: { receiptNo: string; toHoldingNo: string; toDemandNo?: string | null; backdateMonth?: string | null; reason: string },
 ) {
   const reason = input.reason.trim();
   if (reason.length < 10) throw ApiError.badRequest("Write the reason for the transfer (at least 10 characters).");
-  const txn = await loadReceipt(input.receiptNo);
-  const c = await check(txn, input.toHoldingNo, input.toDemandNo);
-  const { rows: dup } = await pool.query(`SELECT 1 FROM receipt_transfers WHERE receipt_no = $1 AND status = 'pending'`, [txn.receipt_no]);
+  const p = await previewTransfer(input.receiptNo, input.toHoldingNo, input, admin.displayName);
+  const { rows: dup } = await pool.query(`SELECT 1 FROM receipt_transfers WHERE receipt_no = $1 AND status = 'pending'`, [
+    p.receipt.receiptNo,
+  ]);
   if (dup.length) throw ApiError.badRequest("A transfer of this receipt is already waiting for approval.");
   const { rows } = await pool.query<{ id: string }>(
-    `INSERT INTO receipt_transfers (receipt_no, from_holding_no, from_demand_no, to_holding_no, to_demand_no, amount, reason, entered_by_username, entered_by_name)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
+    `INSERT INTO receipt_transfers (receipt_no, from_holding_no, from_demand_no, to_holding_no, to_demand_no, backdate_month, amount, reason,
+                                    entered_by_username, entered_by_name)
+     VALUES ($1,$2,$3,$4,$5,$6::date,$7,$8,$9,$10) RETURNING id`,
     [
-      txn.receipt_no,
-      txn.holding_no,
-      txn.demand_no,
-      c.to.holding_no,
-      c.notice.demand_no,
-      c.amount,
+      p.receipt.receiptNo,
+      p.from.holdingNo,
+      p.receipt.demandNo,
+      p.to.holdingNo,
+      p.to.noticeNo,
+      p.to.backdateMonth ? `${p.to.backdateMonth}-01` : null,
+      p.receipt.amount,
       reason,
       admin.username,
       admin.displayName,
@@ -174,12 +273,13 @@ async function claim(client: PoolClient, id: number, status: "approved" | "rejec
   const { rows } = await client.query<{
     receipt_no: string;
     to_holding_no: string;
-    to_demand_no: string;
+    to_demand_no: string | null;
+    backdate_month: string | null;
     reason: string;
     entered_by_name: string;
   }>(
     `UPDATE receipt_transfers SET status = $2, decided_by_username = $3, decided_by_name = $4, decided_at = now(), decision_remarks = $5
-      WHERE id = $1 AND status = 'pending' RETURNING receipt_no, to_holding_no, to_demand_no, reason, entered_by_name`,
+      WHERE id = $1 AND status = 'pending' RETURNING receipt_no, to_holding_no, to_demand_no, to_char(backdate_month, 'YYYY-MM') AS backdate_month, reason, entered_by_name`,
     [id, status, admin.username, admin.displayName, remarks],
   );
   if (!rows[0]) throw ApiError.badRequest("This transfer is not waiting for approval (already decided?).");
@@ -193,7 +293,25 @@ export async function approveTransfer(admin: AdminTokenPayload, id: number, rema
     await client.query("BEGIN");
     const t = await claim(client, id, "approved", admin, remarks);
     const txn = await loadReceipt(t.receipt_no);
-    const c = await check(txn, t.to_holding_no, t.to_demand_no);
+    const r = await checkReceipt(txn, t.to_holding_no);
+    let toNotice: DemandNoticeRow | null;
+    let noticeLabel: string;
+    if (t.to_demand_no) {
+      toNotice = await demandNoticeRepository.findByDemandNo(t.to_demand_no);
+      noticeLabel = t.to_demand_no;
+    } else {
+      // The backdated notice is made now, inside this transaction, and settled by the receipt below.
+      const { asOf, ym } = backdateInstant(txn, t.backdate_month);
+      const made = await generateDemandNotice(r.toHoldingNo, admin.displayName, undefined, undefined, {
+        backdated: { asOf, receiptNo: txn.receipt_no, client },
+      });
+      const { rows: nr } = await client.query<DemandNoticeRow>(`SELECT * FROM demand_notices WHERE demand_no = $1`, [made.demandNo]);
+      toNotice = nr[0] ?? null;
+      noticeLabel = `${made.demandNo} (backdated to ${monthLabel(ym)})`;
+      await client.query(`UPDATE receipt_transfers SET to_demand_no = $2 WHERE id = $1`, [id, made.demandNo]);
+    }
+    const c = { ...r, notice: checkNotice(toNotice, noticeLabel, r.toHoldingNo, txn) };
+    if (c.notice.superseded) await assertNothingPaidSince(r.toHoldingNo, c.notice.notice_date, c.notice.demand_no);
     const fromNo = c.from.holding_no;
     const toNo = c.to.holding_no;
     const note = `Receipt ${txn.receipt_no} transferred from holding ${fromNo} to ${toNo} (transfer no. ${id}): ${t.reason}`;
@@ -237,7 +355,7 @@ export async function approveTransfer(admin: AdminTokenPayload, id: number, rema
     const throughYearNum = isPart ? parseYearStartOrNull(notice.paid_through_year)! : parseYearStartOrNull(notice.assessment_year)! - 1;
     const stages = await propertyRepository.findTaxHistoryByHoldingNo(toNo);
     const clearance = computeArrearsClearance(to, stages, throughYearNum);
-    const settled = await demandNoticeRepository.markSettled(notice.demand_no, txn.receipt_no, client);
+    const settled = await demandNoticeRepository.markSettled(notice.demand_no, txn.receipt_no, client, true);
     if (!settled)
       throw ApiError.badRequest(
         `Demand notice ${notice.demand_no} can no longer be settled - it may have just been paid, cancelled or superseded.`,

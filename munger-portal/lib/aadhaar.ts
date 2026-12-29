@@ -45,4 +45,7 @@ export interface HoldingDocumentStatus {
   ownerDeceased?: boolean;
   ownerDeceasedBy?: string | null;
   ownerDeceasedAt?: string | null;
+  /** Documents not required for this holding (a government office building need not be photographed). */
+  waived?: HoldingDocumentKey[];
+  waivedReason?: string | null;
 }
