@@ -1,5 +1,8 @@
 "use client";
 
+import { PhotoSourceButtons, PickedFilePreview } from "@/components/admin/photo-source-buttons";
+import { fileToBase64 } from "@/components/admin/discrepancy-capture-section";
+import { shrinkPhotoFile } from "@/lib/upload-limits";
 import {
   EMPTY_INSTRUMENT,
   InstrumentFields,
@@ -8,9 +11,9 @@ import {
   type InstrumentValue,
 } from "./instrument-fields";
 import { COUNTER_PAYMENT_MODES } from "@/lib/payment-modes";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { UserChargeChoice } from "@/components/user-charge-choice";
-import { AlertCircle, FileWarning, Loader2, X } from "lucide-react";
+import { AlertCircle, Camera, FileWarning, Loader2, X } from "lucide-react";
 import {
   submitPayment,
   type PaymentError,
@@ -49,13 +52,19 @@ export function PaymentForm({
   ownerName,
   onSuccess,
   api = OPERATOR_API,
+  holdingPhoto,
 }: {
   holdingNo: string;
   ownerName?: string;
   onSuccess: (receipt: ReceiptData) => void;
   /** e.g. the Agency Operator's admin session (see app/admin/agency-collection). */
   api?: PaymentFormApi;
+  /** Ask for a photo of the holding with the payment (agency operator): `required` unless a government office building. */
+  holdingPhoto?: { required: boolean; note?: string };
 }) {
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoUrl = useMemo(() => (photoFile ? URL.createObjectURL(photoFile) : null), [photoFile]);
   const [notices, setNotices] = useState<UnsettledDemandNotice[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedDemandNo, setSelectedDemandNo] = useState("");
@@ -144,6 +153,10 @@ export function PaymentForm({
       setError({ message: instErr });
       return;
     }
+    if (holdingPhoto?.required && !photoFile) {
+      setError({ message: "Take a photo of the holding before accepting the payment." });
+      return;
+    }
 
     setShowConfirmModal(true);
   }
@@ -162,6 +175,7 @@ export function PaymentForm({
         taxCollectorCode: taxCollectorCode.trim() || undefined,
         tvNumber: isDistrictTreasury ? tvNumber.trim() : undefined,
         tvDate: isDistrictTreasury ? tvDate : undefined,
+        ...(holdingPhoto && photoFile ? { holdingPhotoBase64Data: await fileToBase64(photoFile), holdingPhotoMimeType: photoFile.type || "image/jpeg" } : {}),
       });
       setShowConfirmModal(false);
       onSuccess(receipt);
@@ -354,9 +368,47 @@ export function PaymentForm({
               </div>
             </div>
 
+            {holdingPhoto && (
+              <div
+                className={`rounded-lg border-2 border-dashed p-4 ${photoFile ? "border-green-300 bg-green-50" : holdingPhoto.required ? "border-red-300 bg-red-50/40" : "border-slate-300 bg-slate-50"}`}
+              >
+                <div className="flex flex-wrap items-center gap-3">
+                  {photoFile ? (
+                    <PickedFilePreview file={photoFile} url={photoUrl} label="Holding photo" className="h-20 w-20" />
+                  ) : (
+                    <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-nnm-blue shadow-sm">
+                      <Camera className="h-6 w-6" />
+                    </span>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-semibold text-slate-800">
+                      Photo of the holding {holdingPhoto.required ? <span className="text-red-600">(required)</span> : <span className="text-slate-500">(optional)</span>}
+                    </p>
+                    <p className="text-xs text-slate-600">{holdingPhoto.note ?? "Take a photo of the holding before accepting the payment."}</p>
+                    <div className="mt-2">
+                      <PhotoSourceButtons
+                        idBase="payment-holding-photo"
+                        hasFile={!!photoFile}
+                        onFile={async (files) => {
+                          const f = files?.[0];
+                          setPhotoError(null);
+                          try {
+                            setPhotoFile(f ? await shrinkPhotoFile(f) : null);
+                          } catch (e) {
+                            setPhotoError(e instanceof Error ? e.message : "Could not use that photo.");
+                          }
+                        }}
+                      />
+                    </div>
+                    {photoError && <p className="mt-1 text-xs text-red-600">{photoError}</p>}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || (!!holdingPhoto?.required && !photoFile)}
               className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-nnm-gold py-3 text-sm font-semibold text-[#20240a] hover:brightness-95 disabled:opacity-60 sm:w-auto sm:px-8"
             >
               {submitting && <Loader2 className="h-4 w-4 animate-spin" />}

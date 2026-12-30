@@ -8,6 +8,8 @@ import { adminRepository } from "../repositories/admin.repository";
 import { isSolidWasteTypeMissing } from "../services/property.service";
 import { asyncHandler } from "../middleware/asyncHandler";
 import { ApiError } from "../utils/ApiError";
+import { discardPaymentPhoto, paymentPhotoFile, recordPaymentPhoto, savePaymentPhoto } from "../services/paymentPhoto.service";
+import { isGovernmentHolding } from "../services/holdingDocuments.service";
 
 const paymentSchema = z
   .object({
@@ -26,6 +28,9 @@ const paymentSchema = z
     instrumentDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Instrument date must be YYYY-MM-DD").nullish().or(z.literal("")),
     bankName: z.string().trim().max(50).nullish(),
     branchName: z.string().trim().max(50).nullish(),
+    // Photo of the holding - mandatory for the agency operator (migration 233).
+    holdingPhotoBase64Data: z.string().min(1).max(14_000_000).nullish(),
+    holdingPhotoMimeType: z.string().trim().max(50).nullish(),
   })
   // "District Treasury" payments are identified by the T.V. number/date
   // instead of a till receipt, so both are required only for that mode -
@@ -77,8 +82,19 @@ export const postPayment = asyncHandler(async (req: Request, res: Response) => {
     }
   }
 
+  // The agency operator must take a photo of the holding before the payment is accepted (a government office building
+  // excepted). It is written first and recorded with the receipt; if the payment fails the file is removed.
+  const { holdingPhotoBase64Data, holdingPhotoMimeType, ...paymentData } = bodyParsed.data;
+  let photoPath: string | null = null;
+  if (req.admin?.role === "agency_operator") {
+    if (holdingPhotoBase64Data && holdingPhotoMimeType)
+      photoPath = await savePaymentPhoto(paramsParsed.data.holdingNo, holdingPhotoBase64Data, holdingPhotoMimeType);
+    else if (!(await isGovernmentHolding(paramsParsed.data.holdingNo)))
+      throw ApiError.badRequest("Take a photo of the holding before accepting the payment.");
+  }
+
   const collectedBy = req.admin?.displayName ?? req.operator!.displayName;
-  const input = { ...bodyParsed.data, instrumentDate: bodyParsed.data.instrumentDate || null };
+  const input = { ...paymentData, instrumentDate: paymentData.instrumentDate || null };
   // A Tax Collector collecting in the field is the collector of that payment - always credited to their own code.
   // The Agency Operator, like the counter operator, names the tax collector (if any) on the form.
   if (isTaxCollector && req.admin) {
@@ -88,7 +104,14 @@ export const postPayment = asyncHandler(async (req: Request, res: Response) => {
   const actor = req.admin
     ? { id: req.admin.sub, username: req.admin.username, role: isTaxCollector ? ("tax_collector" as const) : ("agency_operator" as const), ip: req.ip ?? null }
     : { id: req.operator!.sub, username: req.operator!.username, role: "operator" as const, ip: req.ip ?? null };
-  const result = await submitPayment(paramsParsed.data.holdingNo, input, collectedBy, actor);
+  let result: Awaited<ReturnType<typeof submitPayment>>;
+  try {
+    result = await submitPayment(paramsParsed.data.holdingNo, input, collectedBy, actor);
+  } catch (e) {
+    if (photoPath) await discardPaymentPhoto(photoPath);
+    throw e;
+  }
+  if (photoPath) await recordPaymentPhoto(result.receiptNo, paramsParsed.data.holdingNo, photoPath, { username: req.admin!.username, name: collectedBy });
   res.status(200).json(result);
 });
 
@@ -119,4 +142,14 @@ export const getReceiptReprint = asyncHandler(async (req: Request, res: Response
   if (!parsed.success) throw ApiError.badRequest("Invalid receipt number");
   const receipt = await getReceiptForReprint(parsed.data.receiptNo);
   res.status(200).json(receipt);
+});
+/** GET /api/v1/admin/payment-photos/:receiptNo - the photo of the holding taken with an agency operator's collection. */
+export const getPaymentPhoto = asyncHandler(async (req: Request, res: Response) => {
+  const p = receiptNoParamSchema.safeParse(req.params);
+  if (!p.success) throw ApiError.notFound("Photo not found.");
+  const f = await paymentPhotoFile(p.data.receiptNo);
+  res.setHeader("Cache-Control", "private, max-age=3600");
+  res.sendFile(f.fullPath, (err) => {
+    if (err && !res.headersSent) res.status(404).json({ error: "Photo file not found." });
+  });
 });

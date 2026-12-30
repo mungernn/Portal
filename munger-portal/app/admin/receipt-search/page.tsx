@@ -8,7 +8,7 @@ import { ReceiptReprintView } from "@/components/operator/receipt-reprint-view";
 import { ShopReceiptReprintView } from "@/components/operator/shop-receipt-reprint-view";
 import { fetchReceiptReprintAdmin, type PrintableReceiptHistory } from "@/lib/admin-api";
 import { fetchShopReceiptReprintAdmin, type PrintableShopReceiptHistory } from "@/lib/admin-shop-api";
-import { openReceiptProof, searchReceipts, type ReceiptKind, type ReceiptSearchResult } from "@/lib/receipt-search-api";
+import { openHoldingPhoto, openReceiptProof, searchReceipts, type ReceiptKind, type ReceiptSearchResult } from "@/lib/receipt-search-api";
 
 const ROLES = [
   "commissioner",
@@ -200,6 +200,18 @@ export default function ReceiptSearchPage() {
                           {r.status}
                         </span>
                         {r.statusNote && <div className="mt-1 max-w-[220px] text-xs text-slate-500">{r.statusNote}</div>}
+                        {r.hasHoldingPhoto && (
+                          <button
+                            onClick={() =>
+                              openHoldingPhoto(r.receiptNo).catch((e) =>
+                                setError(e instanceof Error ? e.message : "Could not open the photo."),
+                              )
+                            }
+                            className="mt-1 block text-xs font-semibold text-nnm-blue underline"
+                          >
+                            Holding photo
+                          </button>
+                        )}
                       </td>
                       <td className="px-3 py-2 text-right align-top">
                         {canOpen && (

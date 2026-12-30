@@ -32,6 +32,8 @@ export interface ReceiptSearchResult {
   status: string;
   statusNote: string | null;
   yearsPaid: string | null;
+  /** A photo of the holding was taken with this collection (agency operator, migration 233). */
+  hasHoldingPhoto?: boolean;
   /** Old bill / historical payment id, for opening the scanned proof. */
   recordId: number | null;
   hasProof: boolean;
@@ -89,12 +91,14 @@ export async function searchReceipts(
           reconcile_status: string;
           periods: string | null;
           legacy: string | null;
+          has_photo: boolean;
         }>(
           `SELECT t.receipt_no, upper(t.receipt_no) = upper($1) AS exact, ${ist("t.txn_date")} AS d, t.amount_received::text AS amount,
                   t.holding_no, p.owner_name, p.ward::text AS ward, t.payment_mode, COALESCE(t.tax_collector_name, t.collected_by) AS collected_by,
                   t.status, t.cancelled, t.cancelled_reason, t.reconcile_status,
                   (SELECT string_agg(e->>'period', ', ') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(t.arrear_stages_paid) = 'array' THEN t.arrear_stages_paid ELSE '[]'::jsonb END) e) AS periods,
-                  t.arrear_periods_paid AS legacy
+                  t.arrear_periods_paid AS legacy,
+                  EXISTS (SELECT 1 FROM payment_holding_photos ph WHERE ph.receipt_no = t.receipt_no) AS has_photo
              FROM transactions t LEFT JOIN properties p ON p.holding_no = t.holding_no
             WHERE t.receipt_no IS NOT NULL AND (upper(t.receipt_no) = upper($1) OR ($2 AND t.receipt_no ILIKE $3))
             ORDER BY (upper(t.receipt_no) = upper($1)) DESC, t.txn_date DESC LIMIT ${lim}`,
@@ -114,7 +118,7 @@ export async function searchReceipts(
               status = r.status === "pending" ? "pending" : "failed";
               note = r.status === "pending" ? "Online payment not confirmed" : `Payment ${r.status}`;
             } else if (r.reconcile_status === "pending" || r.reconcile_status === "pm_verified") {
-              note = "Cheque / DD not yet reconciled";
+              note = r.reconcile_status === "pm_verified" ? "Not yet reconciled - with the City Manager" : "Not yet reconciled";
             }
             return {
               kind: "property_tax" as const,
@@ -132,6 +136,7 @@ export async function searchReceipts(
               status,
               statusNote: note,
               yearsPaid: r.periods || r.legacy || null,
+              hasHoldingPhoto: r.has_photo,
               recordId: null,
               hasProof: false,
             };

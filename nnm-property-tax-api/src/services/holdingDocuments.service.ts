@@ -68,12 +68,7 @@ export async function getHoldingDocumentStatus(holdingNo: string): Promise<Holdi
     boolean
   >;
   // A government office building: the photo of the holding is not required (Dec 2026).
-  const { rows: govt } = await pool.query<{ govt: boolean }>(
-    `SELECT EXISTS (SELECT 1 FROM floors WHERE holding_no = $1 AND lower(trim(usage_type)) = $2)
-         OR EXISTS (SELECT 1 FROM properties WHERE holding_no = $1 AND solid_waste_charge_type = $3) AS govt`,
-    [holdingNo, GOVT_USAGE, GOVT_SOLID_WASTE],
-  );
-  const waived: HoldingDocumentKey[] = govt[0]?.govt ? ["holdingPhoto"] : [];
+  const waived: HoldingDocumentKey[] = (await isGovernmentHolding(holdingNo)) ? ["holdingPhoto"] : [];
   const needed = (k: HoldingDocumentKey) => !onFile[k] && !waived.includes(k);
   const missing = ONLINE_DOCUMENT_KEYS.filter(needed).map((k) => HOLDING_DOCUMENT_LABELS[k]);
   const missingForCollection = COLLECTION_DOCUMENT_KEYS.filter(needed).map((k) => HOLDING_DOCUMENT_LABELS[k]);
@@ -147,4 +142,15 @@ export function isValidAadhaar(n: string): boolean {
       c = d[c]![p[i % 8]![Number(ch)]!]!;
     });
   return c === 0;
+}
+
+/** A government office building (any floor used as a State / Central Government office, or the government institution
+ *  user-charge type): a photo of the holding is not required of it. */
+export async function isGovernmentHolding(holdingNo: string): Promise<boolean> {
+  const { rows } = await pool.query<{ govt: boolean }>(
+    `SELECT EXISTS (SELECT 1 FROM floors WHERE holding_no = $1 AND lower(trim(usage_type)) = $2)
+         OR EXISTS (SELECT 1 FROM properties WHERE holding_no = $1 AND solid_waste_charge_type = $3) AS govt`,
+    [holdingNo, GOVT_USAGE, GOVT_SOLID_WASTE],
+  );
+  return !!rows[0]?.govt;
 }

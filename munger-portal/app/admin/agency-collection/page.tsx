@@ -35,6 +35,14 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
  * an existing demand notice. Nothing about the holding can be changed here, and no demand notice can be created - if a
  * holding has no notice open for payment, the Nagar Nigam counter has to issue one first.
  */
+// The same test as the server (holdingDocuments.service isGovernmentHolding): a government office building need not be photographed.
+function isGovernmentBuilding(h: AgencyHolding): boolean {
+  return (
+    h.floors.some((f) => f.usage_type.trim().toLowerCase() === "state and central govt offices, other than commercial undertakings") ||
+    h.property.solid_waste_charge_type === "State / Central non-commercial institution"
+  );
+}
+
 export default function AgencyCollectionPage() {
   const admin = useAdminGuard();
   const [query, setQuery] = useState("");
@@ -115,8 +123,9 @@ export default function AgencyCollectionPage() {
             <Receipt className="h-6 w-6" /> Holding Tax Collection
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Search a holding in any ward and receive its holding tax against the demand notice already issued. Holding details cannot be changed from this login,
-            and no new demand notice can be created here.
+            Search a holding in any ward and receive its holding tax against the demand notice already issued. A photo of the holding must be taken before
+            the payment is accepted (not for a government office building). No new demand notice can be created here; wrong holding details are corrected
+            through a Holding Correction.
           </p>
         </div>
 
@@ -241,7 +250,17 @@ export default function AgencyCollectionPage() {
 
             {showPayment && !blocked && (
               <div className="rounded-xl border-2 border-nnm-gold bg-white p-5">
-                <PaymentForm holdingNo={p.holding_no} ownerName={p.owner_name} onSuccess={setReceipt} api={agencyPaymentApi} />
+                <PaymentForm
+                  holdingNo={p.holding_no}
+                  ownerName={p.owner_name}
+                  onSuccess={setReceipt}
+                  api={agencyPaymentApi}
+                  holdingPhoto={
+                    isGovernmentBuilding(holding!)
+                      ? { required: false, note: "A government office building - the photo is optional." }
+                      : { required: true, note: "Take a photo of the holding before accepting the payment. It is kept with the receipt." }
+                  }
+                />
                 <p className="mt-3 text-xs text-slate-500">
                   No demand notice listed? The Nagar Nigam has not issued one for this holding yet - payment can be received once it is issued.
                 </p>

@@ -25,6 +25,8 @@ export interface ReceiptSearchResult {
   status: string;
   statusNote: string | null;
   yearsPaid: string | null;
+  /** A photo of the holding was taken with this collection (agency operator). */
+  hasHoldingPhoto?: boolean;
   recordId: number | null;
   hasProof: boolean;
 }
@@ -45,6 +47,19 @@ export async function openReceiptProof(r: ReceiptSearchResult): Promise<void> {
   if (!res.ok) {
     win?.close();
     throw new Error("Could not open the scanned bill.");
+  }
+  const url = URL.createObjectURL(await res.blob());
+  if (win) win.location.href = url;
+  else window.open(url, "_blank");
+}
+
+/** The photo of the holding taken with an agency operator's collection, in a new tab. */
+export async function openHoldingPhoto(receiptNo: string): Promise<void> {
+  const win = window.open("", "_blank");
+  const res = await fetch(`${API_BASE_URL}/admin/payment-photos/${encodeURIComponent(receiptNo)}`, { headers: headers() });
+  if (!res.ok) {
+    win?.close();
+    throw new Error("Could not open the photo of the holding.");
   }
   const url = URL.createObjectURL(await res.blob());
   if (win) win.location.href = url;

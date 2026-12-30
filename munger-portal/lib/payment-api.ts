@@ -24,6 +24,9 @@ export interface PaymentInput {
   cardHolderName?: string;
   cardLast4?: string;
   amountReceivedActual?: number;
+  /** Photo of the holding (agency operator collections - mandatory unless a government office building). */
+  holdingPhotoBase64Data?: string;
+  holdingPhotoMimeType?: string;
 }
 
 export interface ArrearStagePaidView {

@@ -1,3 +1,4 @@
+import { getPaymentPhoto } from "../controllers/payment.controller";
 import * as taxChangeCtl from "../controllers/taxChangeReport.controller";
 import * as usageReclassCtl from "../controllers/usageReclass.controller";
 import * as gisCtl from "../controllers/gisMapping.controller";
@@ -1216,6 +1217,12 @@ adminRouter.post("/payment-date-corrections/decide", requireAdminRole("commissio
 // (oldTaxReceipt.service.ts); the City Manager, DMC and Commissioner see them.
 const requireOldReceiptView = requireAdminRole("tax_daroga", "city_manager", "deputy_commissioner", "commissioner");
 adminRouter.get("/old-tax-receipts/recent", requireOldReceiptView, getRecentOldReceipts);
+// Photo of the holding taken with an agency operator's collection (migration 233).
+adminRouter.get(
+  "/payment-photos/:receiptNo",
+  requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga", "agency_project_manager", "agency_team_leader"),
+  getPaymentPhoto,
+);
 // Receipt search by receipt number - property tax, shop rent, old bills, historical payments (receiptSearch.service.ts).
 // The Stall Prabhari sees shop rent receipts only.
 adminRouter.get(
