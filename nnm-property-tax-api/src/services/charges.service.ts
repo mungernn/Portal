@@ -35,6 +35,28 @@ export function solidWasteYearsDue(property: Pick<PropertyRow, "assessment_year"
   return Math.max(0, current - paidTill);
 }
 
+/** The start year of the last assessment year whose user charge is paid (2025 when the paid-till year is unknown). */
+export function solidWastePaidTillStart(property: Pick<PropertyRow, "solid_waste_paid_till_year">): number {
+  return parseYearStartOrNull(property.solid_waste_paid_till_year) ?? UNKNOWN_PAID_TILL_YEAR_START;
+}
+
+/**
+ * The user charge still unpaid for the years up to and including the one starting in `uptoYearStart` - what clearing
+ * holding tax up to that year (part payment, old bills, old part payments) must also clear. Null when none is due.
+ * Periods are labelled like the notice's user-charge period ("2024-25").
+ */
+export function solidWasteDueUpTo(
+  property: Pick<PropertyRow, "is_bwg" | "solid_waste_charge_type" | "solid_waste_paid_till_year">,
+  uptoYearStart: number,
+): { years: number; fromYear: string; toYear: string; annual: number; amount: number } | null {
+  const annual = annualSolidWasteCharge(property);
+  const from = solidWastePaidTillStart(property) + 1;
+  if (annual <= 0 || uptoYearStart < from) return null;
+  const label = (y: number) => `${y}-${String((y + 1) % 100).padStart(2, "0")}`;
+  const years = uptoYearStart - from + 1;
+  return { years, fromYear: label(from), toYear: label(uptoYearStart), annual, amount: annual * years };
+}
+
 /** The unpaid user-charge period, for printing (e.g. 2025-26 to 2026-27), or null when nothing is due. */
 export function solidWastePendingPeriod(
   property: Pick<PropertyRow, "assessment_year" | "solid_waste_paid_till_year">,
@@ -92,4 +114,26 @@ export function calculateRebateOrLateFee(
     cursor = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
   }
   return { rebate: 0, lateFee, net: amt + lateFee };
+}
+/**
+ * After a demand notice is paid: where "user charge paid till" moves to and the user charge collected, or null.
+ * A full notice collects every unpaid year up to the current one; a part-payment notice the years it clears (it
+ * prints them as its user-charge period). Nothing moves when the owner left the user charge out of the notice.
+ */
+export function solidWasteSettledByNotice(
+  property: PropertyRow,
+  notice: { part_payment?: boolean | null; paid_through_year?: string | null; snapshot?: unknown },
+): { newPaidTill: string; amount: number } | null {
+  const totals = (notice.snapshot as { totals?: { solidWasteNotIncluded?: unknown; solidWaste?: { years?: number; annual?: string } } } | null)?.totals;
+  if (totals?.solidWasteNotIncluded) return null;
+  if (notice.part_payment && notice.paid_through_year) {
+    const through = parseYearStartOrNull(notice.paid_through_year);
+    if (through === null || !totals?.solidWaste) return null; // an older part notice that did not collect it
+    const due = solidWasteDueUpTo(property, through);
+    if (!due) return null; // already moved since the notice was printed
+    return { newPaidTill: `${through}-${through + 1}`, amount: Math.min(due.amount, num(totals.solidWaste.annual) * (totals.solidWaste.years ?? 0)) };
+  }
+  if (solidWasteYearsDue(property) > 0 && annualSolidWasteCharge(property) > 0 && property.assessment_year)
+    return { newPaidTill: property.assessment_year, amount: calculateSolidWasteCharge(property) };
+  return null;
 }

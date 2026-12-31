@@ -1,7 +1,7 @@
 import { ApiError } from "../utils/ApiError";
 import { PERIOD_OF_ASSESSMENT_BUCKETS } from "../constants/taxRates";
 import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils/assessmentYear";
-import { calculateRebateOrLateFee } from "./charges.service";
+import { calculateRebateOrLateFee, solidWasteDueUpTo } from "./charges.service";
 import { num } from "../utils/num";
 import { isTaxExemptForYear } from "../utils/taxExemption";
 import type { ArrearsSummary, PropertyRow, TaxHistoryStageRow } from "../types/property.types";
@@ -212,6 +212,10 @@ export interface PartPaymentOption {
   toYear: string; // last year being cleared - tax_paid_till_year becomes this once paid
   taxAmount: number;
   penaltyAmount: number;
+  /** The solid waste user charge still unpaid for the years being cleared (collected with them), 0 if none. */
+  solidWasteAmount: number;
+  /** Its period (e.g. "2024-25" to "2025-26"), when there is one. */
+  solidWaste: { years: number; fromYear: string; toYear: string; annual: number } | null;
   total: number; // whole rupees, rounded up
 }
 
@@ -245,13 +249,17 @@ export function computePartPaymentOptions(property: PropertyRow, stages: TaxHist
     const annual = yearTax(property, stage, y);
     tax += annual;
     penalty += calculateRebateOrLateFee(annual, y, now).lateFee;
+    // The user charge of the same years is cleared with them, so "user charge paid till" moves with "tax paid till".
+    const sw = solidWasteDueUpTo(property, y);
     options.push({
       years: y - pendingStart + 1,
       fromYear: yearLabel(pendingStart),
       toYear: yearLabel(y),
       taxAmount: tax,
       penaltyAmount: penalty,
-      total: Math.ceil(tax + penalty),
+      solidWasteAmount: sw?.amount ?? 0,
+      solidWaste: sw ? { years: sw.years, fromYear: sw.fromYear, toYear: sw.toYear, annual: sw.annual } : null,
+      total: Math.ceil(tax + penalty + (sw?.amount ?? 0)),
     });
   }
   return options;

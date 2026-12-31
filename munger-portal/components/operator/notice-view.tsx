@@ -284,6 +284,16 @@ export function NoticeView({
                 <td className="border border-slate-400 px-1.5 py-px">Penalty (late fee on the above years, as on {notice.date})</td>
                 <td className="border border-slate-400 px-1.5 py-px text-right">{t.penalty}</td>
               </tr>
+              {t.solidWaste && (
+                <tr>
+                  <td className="border border-slate-400 px-1.5 py-px">
+                    Solid Waste User Charge —{" "}
+                    {t.solidWaste.years === 1 ? t.solidWaste.toYear : `${t.solidWaste.fromYear} to ${t.solidWaste.toYear}`} ({t.solidWaste.years}{" "}
+                    {t.solidWaste.years === 1 ? "year" : "years"} × ₹{t.solidWaste.annual})
+                  </td>
+                  <td className="border border-slate-400 px-1.5 py-px text-right">{str(p.solid_waste_charge)}</td>
+                </tr>
+              )}
               <tr>
                 <td className="border border-slate-400 px-1.5 py-px">
                   <b>Total Amount Due (Part Payment)</b>

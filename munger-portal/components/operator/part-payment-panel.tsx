@@ -109,6 +109,15 @@ export function PartPaymentPanel({
                       <td className="border border-slate-300 bg-white p-2">Penalty (as on today)</td>
                       <td className="border border-slate-300 bg-white p-2 text-right">{rupees(chosen.penaltyAmount)}</td>
                     </tr>
+                    {chosen.solidWaste && (chosen.solidWasteAmount ?? 0) > 0 && (
+                      <tr>
+                        <td className="border border-slate-300 bg-white p-2">
+                          Solid waste user charge for{" "}
+                          {chosen.solidWaste.years === 1 ? chosen.solidWaste.toYear : `${chosen.solidWaste.fromYear} to ${chosen.solidWaste.toYear}`}
+                        </td>
+                        <td className="border border-slate-300 bg-white p-2 text-right">{rupees(chosen.solidWasteAmount ?? 0)}</td>
+                      </tr>
+                    )}
                     <tr>
                       <td className="border border-slate-300 bg-white p-2 font-semibold">Amount payable now</td>
                       <td className="border border-slate-300 bg-white p-2 text-right font-semibold">{rupees(chosen.total)}</td>
@@ -117,7 +126,8 @@ export function PartPaymentPanel({
                 </table>
               )}
               <p className="text-xs text-slate-600">
-                After this is paid, “tax paid till” becomes <b>{chosen?.toYear}</b> and the next demand notice will cover the
+                After this is paid, “tax paid till” becomes <b>{chosen?.toYear}</b>
+                {chosen?.solidWaste ? <> (and “user charge paid till” too)</> : null} and the next demand notice will cover the
                 remaining years up to the current year. Current-year tax and other charges are not part of this part payment. Generating it replaces any earlier unpaid demand notice for this holding.
               </p>
               <button

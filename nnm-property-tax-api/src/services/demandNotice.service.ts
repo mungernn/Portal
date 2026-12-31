@@ -132,7 +132,8 @@ export async function generateDemandNotice(
   const calc = calculateTax(property, floors);
   const owedSolidWaste = calculateSolidWasteCharge(property);
   const solidWastePeriod = solidWastePendingPeriod(property);
-  const leaveOutSolidWaste = !!options?.withoutSolidWaste && owedSolidWaste > 0;
+  // A part-payment notice always collects the user charge of the years it clears (below), never left out.
+  const leaveOutSolidWaste = partYears === undefined && !!options?.withoutSolidWaste && owedSolidWaste > 0;
   if (leaveOutSolidWaste && !userChargeOptional(property)) {
     throw ApiError.badRequest(
       `The solid waste user charge of this holding is ₹${annualSolidWasteCharge(property).toLocaleString("en-IN")} a year - it can be left out only where it is above ₹${OPTIONAL_USER_CHARGE_ABOVE.toLocaleString("en-IN")} a year, so it must be paid with the holding tax.`,
@@ -189,7 +190,7 @@ export async function generateDemandNotice(
   const arrearsPenalty = part ? part.penaltyAmount : arrears.penalty;
   const totalFineAmount = part || solidWasteOnly ? 0 : timing.lateFee; // current year's OWN late fee only — arrears' penalty is separate, see header note
   const otherCharges = part
-    ? 0
+    ? part.solidWasteAmount
     : solidWasteCharge +
     num(property.penal_charge) +
     num(property.water_charge) +
@@ -252,7 +253,7 @@ export async function generateDemandNotice(
 
   // The stored solid_waste_charge column is a per-year figure (and may be stale); the notice must print the
   // amount actually demanded, the same one included in the "Solid Waste + Other Charges" subtotal.
-  const noticeProperty = { ...property, solid_waste_charge: (part ? 0 : solidWasteCharge).toFixed(2) };
+  const noticeProperty = { ...property, solid_waste_charge: (part ? part.solidWasteAmount : solidWasteCharge).toFixed(2) };
 
   const arrearsPeriod = part ? { fromYear: part.fromYear, toYear: part.toYear, years: part.years } : pendingArrearsPeriod(property, stages);
 
@@ -276,6 +277,17 @@ export async function generateDemandNotice(
     ...(arrearsPeriod ? { arrearsPeriod } : {}),
     // The user charge is printed ONCE, as the total for the whole unpaid period (annual x years), with that period shown.
     ...(!part && solidWastePeriod && !leaveOutSolidWaste ? { solidWaste: { annual: annualSolidWasteCharge(property).toFixed(2), ...solidWastePeriod } } : {}),
+    // Part payment: the user charge of the years it clears.
+    ...(part?.solidWaste
+      ? {
+          solidWaste: {
+            annual: part.solidWaste.annual.toFixed(2),
+            fromYear: part.solidWaste.fromYear,
+            toYear: part.solidWaste.toYear,
+            years: part.solidWaste.years,
+          },
+        }
+      : {}),
     ...(!part && leaveOutSolidWaste && solidWastePeriod
       ? { solidWasteNotIncluded: { amount: owedSolidWaste.toFixed(2), annual: annualSolidWasteCharge(property).toFixed(2), ...solidWastePeriod } }
       : {}),
@@ -295,6 +307,7 @@ export async function generateDemandNotice(
     !part && currentYearStartNum !== null && !currentCyclePaid ? currentYearStartNum : null,
     !part && !leaveOutSolidWaste ? startOf(solidWastePeriod?.fromYear) : null,
     !part && !leaveOutSolidWaste ? startOf(solidWastePeriod?.toYear) : null,
+    part ? startOf(part.solidWaste?.fromYear) : null,
   ].filter((y): y is number => y !== null);
   const fyLabel = (y: number) => `${y}-${y + 1}`;
   const demandFromYear = periodStarts.length ? fyLabel(Math.min(...periodStarts)) : property.assessment_year;

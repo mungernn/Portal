@@ -12,7 +12,7 @@ import { computeArrearsClearance } from "./arrears.service";
 import { taxPaidTillYearBefore } from "./cancellationRequest.service";
 import { supersedeOtherOpenNotices } from "./paidYearGuard.service";
 import { reconciliationRule } from "./paymentDetails.service";
-import { annualSolidWasteCharge, calculateSolidWasteCharge, solidWasteYearsDue } from "./charges.service";
+import { solidWasteSettledByNotice } from "./charges.service";
 import type { AdminTokenPayload } from "../types/admin.types";
 
 /**
@@ -391,13 +391,13 @@ export async function approveTransfer(admin: AdminTokenPayload, id: number, rema
     );
     await paymentRepository.updateTaxPaidTillYear(toNo, paidThroughYear, client);
     await supersedeOtherOpenNotices(toNo, notice.demand_no, client);
-    const solidWasteLeftOut = !!(notice.snapshot as { totals?: { solidWasteNotIncluded?: unknown } } | null)?.totals?.solidWasteNotIncluded;
-    if (!isPart && !solidWasteLeftOut && solidWasteYearsDue(to) > 0 && annualSolidWasteCharge(to) > 0) {
+    const swSettled = solidWasteSettledByNotice(to, notice);
+    if (swSettled) {
       await client.query(
         `INSERT INTO solid_waste_payment_log (receipt_no, holding_no, previous_paid_till_year, new_paid_till_year, amount) VALUES ($1,$2,$3,$4,$5)`,
-        [txn.receipt_no, toNo, to.solid_waste_paid_till_year ?? null, to.assessment_year, calculateSolidWasteCharge(to)],
+        [txn.receipt_no, toNo, to.solid_waste_paid_till_year ?? null, swSettled.newPaidTill, swSettled.amount],
       );
-      await client.query(`UPDATE properties SET solid_waste_paid_till_year = $2 WHERE holding_no = $1`, [toNo, to.assessment_year]);
+      await client.query(`UPDATE properties SET solid_waste_paid_till_year = $2 WHERE holding_no = $1`, [toNo, swSettled.newPaidTill]);
     }
     // The ledger row and the frozen receipt follow the holding; the reprint shows the correct holding, with the note.
     await client.query(

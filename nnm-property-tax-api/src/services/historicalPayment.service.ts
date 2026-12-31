@@ -8,6 +8,7 @@ import { assertUploadSize } from "../utils/uploadLimits";
 import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils/assessmentYear";
 import { propertyRepository } from "../repositories/property.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
+import { annualSolidWasteCharge, solidWastePaidTillStart } from "./charges.service";
 import { missingTaxYears, stageForYear, basisOf, yearRangesLabel, yearTax } from "./arrears.service";
 import type { AdminTokenPayload } from "../types/admin.types";
 import type { PropertyRow, TaxHistoryStageRow } from "../types/property.types";
@@ -44,6 +45,9 @@ export interface StatementYear {
   year: number;
   label: string;
   tax: number;
+  /** The solid waste user charge of the year still unpaid (0 when none was due) - cleared before the holding tax. */
+  userCharge?: number;
+  /** Paid towards the year's user charge + holding tax, and what is left of both. */
   paid: number;
   balance: number;
   /** Which old payments (by their position in the entered list) cleared this year, and how much of each. */
@@ -61,7 +65,10 @@ export interface Settlement {
   statement: StatementYear[];
   /** "Tax paid till" after approval (null: no year fully covered, it stays as it is). */
   paidTillYearAfter: string | null;
-  partial: { year: number; label: string; paid: number; balance: number } | null;
+  /** The first year not fully cleared: paid / balance of its HOLDING TAX; userChargeSettled - its user charge was covered. */
+  partial: { year: number; label: string; paid: number; balance: number; userChargeSettled?: boolean } | null;
+  /** "User charge paid till" after approval (null: it stays as it is). */
+  userChargePaidTillAfter?: string | null;
   /** Holding tax still due after the settlement (to the last completed year) - before any late fee. */
   dueAfter: number;
   dueBefore: number;
@@ -92,13 +99,18 @@ export function settle(property: PropertyRow, stages: TaxHistoryStageRow[], paym
   const left = order.map((p) => ({ index: p.index, amount: r2(p.amount) }));
   const totalPaid = r2(left.reduce((s, p) => s + p.amount, 0));
 
+  // The user charge of every year after "user charge paid till" (2025-26 when blank) is settled with that year's tax.
+  const swPaidTill = solidWastePaidTillStart(property);
+  const annualUserCharge = annualSolidWasteCharge(property);
+
   const statement: StatementYear[] = [];
   let dueBefore = 0;
   for (let y = startYear; y <= currentYear; y++) {
     const stage = stageForYear(stages, y, basisOf(property));
     const tax = stage ? r2(yearTax(property, stage, y)) : 0;
-    if (y <= lastCompleted) dueBefore += tax;
-    let need = tax;
+    const userCharge = annualUserCharge > 0 && y > swPaidTill ? r2(annualUserCharge) : 0;
+    if (y <= lastCompleted) dueBefore += tax + userCharge;
+    let need = r2(tax + userCharge);
     const from: { index: number; amount: number }[] = [];
     for (const p of left) {
       if (need <= 0) break;
@@ -108,7 +120,7 @@ export function settle(property: PropertyRow, stages: TaxHistoryStageRow[], paym
       need = r2(need - take);
       from.push({ index: p.index, amount: take });
     }
-    statement.push({ year: y, label: label(y), tax, paid: r2(tax - need), balance: need, from });
+    statement.push({ year: y, label: label(y), tax, userCharge, paid: r2(tax + userCharge - need), balance: need, from });
   }
   const excess = r2(left.reduce((s, p) => s + p.amount, 0));
 
@@ -118,11 +130,19 @@ export function settle(property: PropertyRow, stages: TaxHistoryStageRow[], paym
   let partial: Settlement["partial"] = null;
   for (const s of statement) {
     if (s.balance > 0) {
-      if (s.paid > 0) partial = { year: s.year, label: s.label, paid: s.paid, balance: s.balance };
+      if (s.paid > 0) {
+        // The user charge is cleared first; what is left goes to the holding tax. If the amount does not even cover the
+        // user charge, it all goes to the holding tax and the user charge of that year stays due.
+        const uc = s.userCharge ?? 0;
+        const userChargeSettled = uc > 0 && s.paid >= uc;
+        const toTax = userChargeSettled ? r2(s.paid - uc) : s.paid;
+        partial = { year: s.year, label: s.label, paid: toTax, balance: r2(s.tax - toTax), userChargeSettled };
+      }
       break;
     }
     if (s.paid > 0) lastFull = s.year;
   }
+  const swThrough = partial?.userChargeSettled ? partial.year : lastFull;
   const dueAfter = r2(statement.filter((s) => s.year <= lastCompleted).reduce((sum, s) => sum + s.balance, 0));
   return {
     startYear,
@@ -134,6 +154,7 @@ export function settle(property: PropertyRow, stages: TaxHistoryStageRow[], paym
     statement,
     paidTillYearAfter: lastFull !== null && lastFull >= startYear ? label(lastFull) : null,
     partial,
+    userChargePaidTillAfter: swThrough !== null && swThrough > swPaidTill ? label(swThrough) : null,
     dueAfter,
     dueBefore: r2(dueBefore),
   };
@@ -171,6 +192,7 @@ const holdingInfo = (p: PropertyRow) => ({
   oldHoldingNo: p.old_holding_no,
   holdingCreationYear: p.holding_creation_year,
   taxPaidTillYear: p.tax_paid_till_year,
+  userChargePaidTillYear: p.solid_waste_paid_till_year ?? null,
 });
 
 async function settlementsOf(holdingNo: string) {
@@ -216,7 +238,7 @@ export async function createSettlement(admin: AdminTokenPayload, holdingNo: stri
   const s = settle(property, stages, payments);
   if (s.excess > 0)
     throw ApiError.badRequest(
-      `The payments are ₹${s.excess.toLocaleString("en-IN")} more than all the tax due up to ${label(getCurrentAssessmentYearStartNum())} - check the amounts.`,
+      `The payments are ₹${s.excess.toLocaleString("en-IN")} more than all the tax and user charge due up to ${label(getCurrentAssessmentYearStartNum())} - check the amounts.`,
     );
   if (s.totalSettled <= 0) throw ApiError.badRequest("Nothing to settle.");
   const client = await pool.connect();
@@ -344,9 +366,11 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
       throw ApiError.badRequest(
         `The holding's "tax paid till" changed after this was entered (was ${s.previous_tax_paid_till_year ?? "blank"}, now ${property.tax_paid_till_year ?? "blank"}). Send it back so the Tax Daroga enters it again.`,
       );
-    const key = (list: StatementYear[]) => JSON.stringify(list.map((x) => [x.year, x.tax, x.paid, x.balance]));
+    const key = (list: StatementYear[]) => JSON.stringify(list.map((x) => [x.year, x.tax, x.userCharge ?? 0, x.paid, x.balance]));
     if (key(now.statement) !== key(s.statement as StatementYear[]))
-      throw ApiError.badRequest("The holding's yearly tax changed after this was entered. Send it back so the Tax Daroga enters it again.");
+      throw ApiError.badRequest(
+        "The holding's yearly tax or user charge changed after this was entered (or it was entered before the user charge was settled with the tax). Send it back so the Tax Daroga enters it again.",
+      );
 
     let overrideStageId: string | null = null;
     if (now.partial) {
@@ -372,6 +396,11 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
     }
     if (now.paidTillYearAfter)
       await client.query(`UPDATE properties SET tax_paid_till_year = $2 WHERE holding_no = $1`, [s.holding_no, now.paidTillYearAfter]);
+    if (now.userChargePaidTillAfter)
+      await client.query(`UPDATE properties SET solid_waste_paid_till_year = $2 WHERE holding_no = $1`, [
+        s.holding_no,
+        now.userChargePaidTillAfter,
+      ]);
     const { rowCount: closed } = await client.query(
       `UPDATE demand_notices SET superseded = TRUE WHERE holding_no = $1 AND settled = FALSE AND cancelled = FALSE AND superseded = FALSE`,
       [s.holding_no],
@@ -387,7 +416,7 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
       version,
       "Updated",
       "Historical part payments settled",
-      `Settlement no. ${id}: ${pays.length} old payment(s) of ₹${now.totalPaid.toFixed(2)} settled from ${now.startLabel}; tax paid till ${s.previous_tax_paid_till_year ?? "blank"} → ${now.paidTillYearAfter ?? s.previous_tax_paid_till_year ?? "blank"}${now.partial ? `; ${now.partial.label} paid in part, balance ₹${now.partial.balance.toFixed(2)}` : ""}. Entered by ${s.entered_by_name}, approved by ${admin.displayName}.`,
+      `Settlement no. ${id}: ${pays.length} old payment(s) of ₹${now.totalPaid.toFixed(2)} settled from ${now.startLabel}; tax paid till ${s.previous_tax_paid_till_year ?? "blank"} → ${now.paidTillYearAfter ?? s.previous_tax_paid_till_year ?? "blank"}${now.userChargePaidTillAfter ? `; user charge paid till ${property.solid_waste_paid_till_year ?? "blank"} → ${now.userChargePaidTillAfter}` : ""}${now.partial ? `; ${now.partial.label} paid in part, balance ₹${now.partial.balance.toFixed(2)}` : ""}. Entered by ${s.entered_by_name}, approved by ${admin.displayName}.`,
       admin.displayName,
       {
         historicalPaymentSettlement: {
@@ -396,6 +425,8 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
           statement: now.statement,
           previousTaxPaidTillYear: s.previous_tax_paid_till_year,
           taxPaidTillYearAfter: now.paidTillYearAfter ?? s.previous_tax_paid_till_year,
+          userChargePaidTillYearBefore: property.solid_waste_paid_till_year ?? null,
+          userChargePaidTillYearAfter: now.userChargePaidTillAfter ?? null,
           partial: now.partial,
           remarks: s.remarks,
           approvalRemarks: remarks,
@@ -407,6 +438,7 @@ export async function approve(admin: AdminTokenPayload, id: number, remarks: str
     return {
       approved: true,
       taxPaidTillYear: now.paidTillYearAfter ?? property.tax_paid_till_year,
+      userChargePaidTillYear: now.userChargePaidTillAfter ?? property.solid_waste_paid_till_year ?? null,
       partial: now.partial,
       noticesClosed: closed ?? 0,
     };

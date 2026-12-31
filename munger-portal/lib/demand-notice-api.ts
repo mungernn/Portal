@@ -146,6 +146,9 @@ export interface PartPaymentOption {
   toYear: string;
   taxAmount: number;
   penaltyAmount: number;
+  /** The solid waste user charge still unpaid for the years being cleared - collected with them. */
+  solidWasteAmount?: number;
+  solidWaste?: { years: number; fromYear: string; toYear: string; annual: number } | null;
   total: number;
 }
 

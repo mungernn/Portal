@@ -2,7 +2,8 @@ import { pool } from "../config/db";
 import type { PoolClient } from "pg";
 import { ApiError } from "../utils/ApiError";
 import { num } from "../utils/num";
-import { calculateSolidWasteCharge } from "./charges.service";
+import { calculateSolidWasteCharge, solidWasteDueUpTo } from "./charges.service";
+import { parseYearStartOrNull } from "../utils/assessmentYear";
 import { solidWasteMonthlyRate } from "../constants/taxRates";
 import type { DemandNoticeRow } from "../repositories/demandNotice.repository";
 import type { PropertyRow } from "../types/property.types";
@@ -41,7 +42,17 @@ export function noticeMissingSolidWasteCharge(
   property: PropertyRow,
   notice: Pick<DemandNoticeRow, "demand_no" | "part_payment" | "paid_through_year" | "snapshot">,
 ): string | null {
-  if (notice.part_payment && notice.paid_through_year) return null; // part payment: holding tax only, by design
+  if (notice.part_payment && notice.paid_through_year) {
+    // A part payment collects the user charge of the years it clears (Dec 2026). One printed before that, or before the
+    // charge / its paid-till changed, would leave "user charge paid till" behind: it must be generated afresh.
+    const through = parseYearStartOrNull(notice.paid_through_year);
+    const due = through === null ? 0 : (solidWasteDueUpTo(property, through)?.amount ?? 0);
+    const printedPart = num(
+      ((notice.snapshot?.property as Record<string, unknown> | undefined)?.solid_waste_charge as string | undefined) ?? 0,
+    );
+    if (due <= 0 || Math.abs(printedPart - due) < 1) return null;
+    return `Part payment notice ${notice.demand_no} carries a solid waste user charge of ₹${printedPart.toLocaleString("en-IN")}, but ₹${due.toLocaleString("en-IN")} is due for the years it clears. Generate a fresh part payment notice and collect against that.`;
+  }
   // The owner chose not to pay the user charge now: left out on purpose, it stays due.
   if ((notice.snapshot as { totals?: { solidWasteNotIncluded?: unknown } } | null)?.totals?.solidWasteNotIncluded) return null;
   const printed = (notice.snapshot?.property as Record<string, unknown> | undefined)?.solid_waste_charge;
@@ -87,13 +98,13 @@ export async function supersedeNoticesWithoutSolidWaste(holdingNo: string, clien
 /**
  * The holding's solid waste user type was corrected and its charge changed: every open full notice carries the old
  * charge, so each is superseded and can no longer be paid; the next notice uses the corrected charge. Part-payment
- * notices are holding tax only and are left alone.
+ * notices carrying a user charge are superseded too; those without one are left alone.
  */
 export async function supersedeOpenFullNotices(holdingNo: string, client: PoolClient): Promise<number> {
   const res = await client.query(
     `UPDATE demand_notices SET superseded = TRUE
       WHERE holding_no = $1 AND NOT settled AND NOT cancelled AND NOT superseded AND NOT on_hold
-        AND NOT COALESCE(part_payment, FALSE)`,
+        AND (NOT COALESCE(part_payment, FALSE) OR COALESCE((snapshot #>> '{property,solid_waste_charge}')::numeric, 0) > 0)`,
     [holdingNo],
   );
   return res.rowCount ?? 0;

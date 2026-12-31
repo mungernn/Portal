@@ -32,6 +32,8 @@ export interface StatementYear {
   year: number;
   label: string;
   tax: number;
+  /** The year's solid waste user charge settled with it (cleared before the tax); 0 / absent when none was due. */
+  userCharge?: number;
   paid: number;
   balance: number;
   from: { index: number; amount: number }[];
@@ -46,7 +48,8 @@ export interface Settlement {
   excess: number;
   statement: StatementYear[];
   paidTillYearAfter: string | null;
-  partial: { year: number; label: string; paid: number; balance: number } | null;
+  partial: { year: number; label: string; paid: number; balance: number; userChargeSettled?: boolean } | null;
+  userChargePaidTillAfter?: string | null;
   dueAfter: number;
   dueBefore: number;
 }
@@ -81,6 +84,7 @@ export interface HoldingLookup {
     oldHoldingNo: string | null;
     holdingCreationYear: string | null;
     taxPaidTillYear: string | null;
+    userChargePaidTillYear?: string | null;
   };
   dueFrom: string | null;
   dueBefore: number | null;

@@ -13,7 +13,7 @@ import { adminRepository } from "../repositories/admin.repository";
 import { demandNoticeRepository } from "../repositories/demandNotice.repository";
 import { cancellationRequestRepository } from "../repositories/cancellationRequest.repository";
 import { calculateTax } from "./taxCalculation.service";
-import { annualSolidWasteCharge, calculateRebateOrLateFee, calculateSolidWasteCharge, solidWasteYearsDue } from "./charges.service";
+import { calculateRebateOrLateFee, calculateSolidWasteCharge, solidWasteSettledByNotice } from "./charges.service";
 import { summarizeArrears, computeArrearsClearance, assertNoMissingTaxYears } from "./arrears.service";
 import { amountInWords } from "../utils/amountInWords";
 import { parseYearStartOrNull } from "../utils/assessmentYear";
@@ -733,17 +733,17 @@ export async function submitPayment(
     // Every other open notice of this holding is now out of date - it must not be payable any more.
     await supersedeOtherOpenNotices(holdingNo, input.demandNo, client);
 
-    // A full payment also collects the solid waste user charge for every unpaid year up to the assessment year (a
-    // part payment is holding tax only), so the user-charge paid-till year moves up to that year. The previous value
-    // is logged against the receipt so a cancellation can restore it.
+    // A full payment also collects the solid waste user charge for every unpaid year up to the assessment year, and a
+    // part payment the user charge of the years it clears, so the user-charge paid-till year moves with "tax paid till".
+    // The previous value is logged against the receipt so a cancellation can restore it.
     // Not when the owner chose not to pay the user charge with this notice - those years stay due for next time.
-    const solidWasteLeftOut = !!(notice.snapshot as { totals?: { solidWasteNotIncluded?: unknown } } | null)?.totals?.solidWasteNotIncluded;
-    if (!isPart && !solidWasteLeftOut && solidWasteYearsDue(property) > 0 && annualSolidWasteCharge(property) > 0) {
+    const swSettled = solidWasteSettledByNotice(property, notice);
+    if (swSettled) {
       await client.query(
         `INSERT INTO solid_waste_payment_log (receipt_no, holding_no, previous_paid_till_year, new_paid_till_year, amount) VALUES ($1,$2,$3,$4,$5)`,
-        [receiptNo, holdingNo, property.solid_waste_paid_till_year ?? null, property.assessment_year, calculateSolidWasteCharge(property)],
+        [receiptNo, holdingNo, property.solid_waste_paid_till_year ?? null, swSettled.newPaidTill, swSettled.amount],
       );
-      await client.query(`UPDATE properties SET solid_waste_paid_till_year = $2 WHERE holding_no = $1`, [holdingNo, property.assessment_year]);
+      await client.query(`UPDATE properties SET solid_waste_paid_till_year = $2 WHERE holding_no = $1`, [holdingNo, swSettled.newPaidTill]);
     }
 
     await client.query("COMMIT");

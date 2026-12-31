@@ -108,10 +108,11 @@ function HistoricalPaymentsContent() {
         <h1 className="mb-1 text-2xl font-semibold text-slate-900">Historical Part Payments</h1>
         <p className="mb-6 max-w-4xl text-sm text-slate-500">
           For old holdings whose owner paid in parts over the years - amounts of their own choosing, not the annual tax. Record each old
-          payment with its old receipt / register reference. The payments are settled against the holding tax year by year, starting from
-          the earliest pending year; each year is cleared in full before the next. Holding tax only - no late fee on the years the old
-          payments cover. When the City Manager approves, &quot;tax paid till&quot; moves to the last year fully cleared, a year paid in
-          part keeps only its balance, and the settlement is recorded in the holding history and payment history.
+          payment with its old receipt / register reference. The payments are settled year by year, starting from the earliest pending year:
+          each year&apos;s solid waste user charge (where one is due - the years after &quot;user charge paid till&quot;) and then its
+          holding tax, each year cleared in full before the next. No late fee on the years the old payments cover. When the City Manager
+          approves, &quot;tax paid till&quot; and &quot;user charge paid till&quot; move to the last year fully cleared, a year paid in part
+          keeps only its tax balance, and the settlement is recorded in the holding history and payment history.
         </p>
 
         {!VIEW.includes(admin.role) ? (
@@ -219,8 +220,9 @@ function HoldingView({ data, role, onChanged }: { data: HoldingLookup; role: str
           <Info label="Old holding no." value={h.oldHoldingNo} />
           <Info label="Holding created" value={h.holdingCreationYear} />
           <Info label="Tax paid till" value={h.taxPaidTillYear ?? "Nothing paid on record"} />
+          <Info label="User charge paid till" value={h.userChargePaidTillYear ?? "blank (due from 2026-27)"} />
           <Info label="Pending from" value={data.dueFrom} />
-          <Info label="Holding tax due (without late fee)" value={data.dueBefore != null ? inr(data.dueBefore) : null} />
+          <Info label="Holding tax + user charge due (without late fee)" value={data.dueBefore != null ? inr(data.dueBefore) : null} />
         </div>
         {h.address && <p className="mt-2 text-xs text-slate-500">{h.address}</p>}
         {data.blocked && <p className="mt-3 rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">{data.blocked}</p>}
@@ -409,6 +411,7 @@ function EntryForm({ holdingNo, startFrom, onSaved }: { holdingNo: string; start
           <ResultSummary
             paidTillBefore={result.previousTaxPaidTillYear}
             paidTillAfter={result.paidTillYearAfter}
+            userChargeTillAfter={result.userChargePaidTillAfter ?? null}
             partial={result.partial}
             totalPaid={result.totalPaid}
             dueBefore={result.dueBefore}
@@ -416,7 +419,8 @@ function EntryForm({ holdingNo, startFrom, onSaved }: { holdingNo: string; start
           />
           {result.excess > 0 && (
             <p className="mt-2 rounded-md border border-red-200 bg-red-50 p-2.5 text-sm text-red-800">
-              {inr(result.excess)} is more than all the tax due up to the current year - check the amounts. It cannot be sent like this.
+              {inr(result.excess)} is more than all the tax and user charge due up to the current year - check the amounts. It cannot be
+              sent like this.
             </p>
           )}
           <StatementTable statement={result.statement} refs={payments().map((p) => p.reference)} />
@@ -437,7 +441,8 @@ function EntryForm({ holdingNo, startFrom, onSaved }: { holdingNo: string; start
 function ResultSummary(p: {
   paidTillBefore: string | null;
   paidTillAfter: string | null;
-  partial: { label: string; paid: number; balance: number } | null;
+  userChargeTillAfter?: string | null;
+  partial: { label: string; paid: number; balance: number; userChargeSettled?: boolean } | null;
   totalPaid: number;
   dueBefore?: number;
   dueAfter?: number;
@@ -451,11 +456,17 @@ function ResultSummary(p: {
         Tax paid till: <b>{p.paidTillBefore ?? "blank"}</b> →{" "}
         <b className="text-green-700">{p.paidTillAfter ?? p.paidTillBefore ?? "blank"}</b>
       </p>
+      {p.userChargeTillAfter && (
+        <p className="sm:col-span-2">
+          User charge paid till moves to <b className="text-green-700">{p.userChargeTillAfter}</b>.
+        </p>
+      )}
       <p className="sm:col-span-2">
         {p.partial ? (
           <>
-            Paid in part: <b>{p.partial.label}</b> - {inr(p.partial.paid)} paid, <b className="text-red-700">{inr(p.partial.balance)}</b>{" "}
-            still due for that year.
+            Paid in part: <b>{p.partial.label}</b> - {p.partial.userChargeSettled ? "its user charge and " : ""}
+            {inr(p.partial.paid)} of the holding tax paid, <b className="text-red-700">{inr(p.partial.balance)}</b> holding tax still due
+            for that year.
           </>
         ) : (
           "No year left paid in part."
@@ -463,7 +474,7 @@ function ResultSummary(p: {
       </p>
       {p.dueBefore != null && p.dueAfter != null && (
         <p className="sm:col-span-2">
-          Holding tax due to last year (without late fee): {inr(p.dueBefore)} → <b>{inr(p.dueAfter)}</b>
+          Holding tax + user charge due to last year (without late fee): {inr(p.dueBefore)} → <b>{inr(p.dueAfter)}</b>
         </p>
       )}
     </div>
@@ -477,6 +488,7 @@ function StatementTable({ statement, refs }: { statement: StatementYear[]; refs:
   const shown = statement.filter((s) => s.year <= lastReached);
   const rest = statement.filter((s) => s.year > lastReached);
   const restDue = rest.reduce((sum, s) => sum + s.balance, 0);
+  const anyUserCharge = statement.some((s) => (s.userCharge ?? 0) > 0);
   return (
     <div className="mt-3 overflow-x-auto">
       <table className="w-full text-xs">
@@ -484,6 +496,7 @@ function StatementTable({ statement, refs }: { statement: StatementYear[]; refs:
           <tr className="border-b border-slate-200 text-left text-slate-500">
             <th className="py-1.5 pr-3">Year</th>
             <th className="py-1.5 pr-3 text-right">Tax</th>
+            {anyUserCharge && <th className="py-1.5 pr-3 text-right">User charge</th>}
             <th className="py-1.5 pr-3 text-right">Paid by old payments</th>
             <th className="py-1.5 pr-3 text-right">Balance</th>
             <th className="py-1.5 pr-3">From</th>
@@ -494,6 +507,7 @@ function StatementTable({ statement, refs }: { statement: StatementYear[]; refs:
             <tr key={s.year} className={`border-b border-slate-50 ${s.balance > 0 && s.paid > 0 ? "bg-amber-50" : ""}`}>
               <td className="py-1.5 pr-3 font-mono">{s.label}</td>
               <td className="py-1.5 pr-3 text-right">{inr(s.tax)}</td>
+              {anyUserCharge && <td className="py-1.5 pr-3 text-right">{s.userCharge ? inr(s.userCharge) : "-"}</td>}
               <td className="py-1.5 pr-3 text-right">{inr(s.paid)}</td>
               <td className={`py-1.5 pr-3 text-right ${s.balance > 0 ? "font-semibold text-red-700" : "text-green-700"}`}>
                 {s.balance > 0 ? inr(s.balance) : "Cleared"}
@@ -509,7 +523,7 @@ function StatementTable({ statement, refs }: { statement: StatementYear[]; refs:
                 {rest[0]!.label}
                 {rest.length > 1 ? ` to ${rest[rest.length - 1]!.label}` : ""}
               </td>
-              <td colSpan={2} className="py-1.5 pr-3 text-right">
+              <td colSpan={anyUserCharge ? 3 : 2} className="py-1.5 pr-3 text-right">
                 not reached - {rest.length} year(s)
               </td>
               <td className="py-1.5 pr-3 text-right font-semibold text-red-700">{inr(restDue)}</td>

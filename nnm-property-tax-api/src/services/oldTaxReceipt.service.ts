@@ -9,6 +9,7 @@ import { getCurrentAssessmentYearStartNum, parseYearStartOrNull } from "../utils
 import { propertyRepository } from "../repositories/property.repository";
 import { propertySaveRepository } from "../repositories/propertySave.repository";
 import { settlementHold } from "./historicalPayment.service";
+import { solidWastePaidTillStart } from "./charges.service";
 import type { AdminTokenPayload } from "../types/admin.types";
 import type { PropertyRow } from "../types/property.types";
 
@@ -18,7 +19,7 @@ import type { PropertyRow } from "../types/property.types";
  * with a photo / scan of the bill - and those years are settled at once:
  *   - the tax history gets an override stage for those years with the bill's ARV and tax (so the record shows what was
  *     actually billed, whatever today's calculation says);
- *   - "tax paid till" moves to the last year on the bill (and the user charge paid-till, when the bill included it);
+ *   - "tax paid till" moves to the last year on the bill, and the user charge paid-till with it when it is behind;
  *   - open demand notices are closed (they were billed without this payment);
  *   - the payment shows in the holding's payment history and the change in its history.
  * The years must follow on from "tax paid till" (or the holding's creation year): an earlier bill is entered first.
@@ -152,9 +153,10 @@ export async function recordOldReceipt(admin: AdminTokenPayload, holdingNo: stri
   await fs.promises.writeFile(full, buf, { mode: 0o640 });
 
   const period = years === 1 ? label(input.yearFrom) : `${label(input.yearFrom)} to ${label(input.yearTo)}`;
-  const swPaidTill = parseYearStartOrNull(p.solid_waste_paid_till_year ?? null);
-  // The user charge paid-till moves only when the bill included it and it follows on from what is recorded.
-  const moveSw = v.userCharge > 0 && (swPaidTill === null ? true : swPaidTill >= input.yearFrom - 1) && (swPaidTill ?? -1) < input.yearTo;
+  // The bill settled those years in full, so the user charge of those years is settled too: "user charge paid till"
+  // moves with "tax paid till" whenever the bill reaches beyond it (a blank one counts as 2025-26, as everywhere else -
+  // it is never moved back to an earlier year).
+  const moveSw = input.yearTo > solidWastePaidTillStart(p);
 
   const client = await pool.connect();
   try {
