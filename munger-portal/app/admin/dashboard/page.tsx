@@ -80,6 +80,8 @@ import { fetchMigMyCount, setMigOperatorLogin } from "@/lib/mig-records-api";
 import { fetchTlPrintCount, fetchTlRemovalCount } from "@/lib/tl-notice-api";
 import { fetchCollectionIssueCounts } from "@/lib/collection-issue-api";
 import { ProgressReportCard } from "@/components/admin/progress-report-card";
+import { SurveyorPendingButtons } from "@/components/survey/surveyor-pending-buttons";
+import { fetchSurveyorCounts } from "@/lib/survey-capture-api";
 import { fetchPendingCount as fetchNewHoldingPending, type PendingCount as NewHoldingPending } from "@/lib/new-holding-api";
 
 export default function AdminDashboardPage() {
@@ -101,6 +103,7 @@ export default function AdminDashboardPage() {
   const [kycPending, setKycPending] = useState<number | null>(null);
   // Property Survey Worklist: holdings for the Tax Surveyor to survey (his wards) / surveys waiting for the Tax Daroga.
   const [surveyWorklistPending, setSurveyWorklistPending] = useState<number | null>(null);
+  const [oldMigToSurvey, setOldMigToSurvey] = useState<number | null>(null);
   // Pre-2011 ARV corrections waiting for the Municipal Commissioner (lights the Property Records group).
   const [arvCorrectionPending, setArvCorrectionPending] = useState<number | null>(null);
   // Usage type reviews waiting for this login (Tax Daroga / City Manager).
@@ -212,6 +215,11 @@ export default function AdminDashboardPage() {
       fetchCorrections("pending")
         .then((r) => setArvCorrectionPending(r.pending))
         .catch(() => setArvCorrectionPending(null));
+    }
+    if (admin.role === "tax_surveyor" || admin.role === "mig_surveyor") {
+      fetchSurveyorCounts()
+        .then((c) => setOldMigToSurvey(c.oldMigToSurvey))
+        .catch(() => setOldMigToSurvey(null));
     }
     if (admin.role === "tax_surveyor" || admin.role === "tax_daroga") {
       fetchPropertySurveyCounts(getAdminToken())
@@ -430,13 +438,17 @@ export default function AdminDashboardPage() {
         <main className="mx-auto max-w-5xl px-6 py-10">
           <h1 className="mb-1 text-2xl font-semibold text-slate-900">Welcome, {admin.displayName}</h1>
           <p className="mb-8 text-sm text-slate-500">Signed in as {ADMIN_ROLE_LABELS[admin.role]}.</p>
+          <SurveyorPendingButtons oldMig={oldMigToSurvey} />
           <ProgressReportCard role={admin.role} />
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <Link href="/admin/old-records" className={cardClass}>
-              <span className={iconWrapClass}>
+            <Link href="/admin/old-records" className={deskCardClass(oldMigToSurvey)}>
+              <span className={deskIconWrapClass(oldMigToSurvey)}>
                 <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
               </span>
-              <h3 className="mb-1.5 text-base font-semibold text-slate-900">Old Records (MIG) - Survey</h3>
+              <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                Old Records (MIG) - Survey
+                {oldMigToSurvey ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{oldMigToSurvey}</span> : null}
+              </h3>
               <p className="text-sm text-slate-500">Find the approved old records of any ward, survey the holding and add its full details.</p>
             </Link>
             <Link href="/admin/my-discrepancy-reports" className={cardClass}>
@@ -473,6 +485,7 @@ export default function AdminDashboardPage() {
       <main className="mx-auto max-w-5xl px-6 py-10">
         <h1 className="mb-1 text-2xl font-semibold text-slate-900">Welcome, {admin.displayName}</h1>
         <p className="mb-8 text-sm text-slate-500">Signed in as {ADMIN_ROLE_LABELS[admin.role]}.</p>
+        {admin.role === "tax_surveyor" && <SurveyorPendingButtons worklist={surveyWorklistPending} oldMig={oldMigToSurvey} />}
 
         <ProgressReportCard role={admin.role} />
         {surveyProgress && (
@@ -1127,7 +1140,7 @@ export default function AdminDashboardPage() {
                 )}
               </DashboardGroup>
 
-              <DashboardGroup id="field-survey" title="Field Survey" description="Surveys, field work, old records (MIG) and missing houses." icon={<MapPin className="h-6 w-6" strokeWidth={1.8} />} highlight={(surveyWorklistPending ?? 0) > 0}>
+              <DashboardGroup id="field-survey" title="Field Survey" description="Surveys, field work, old records (MIG) and missing houses." icon={<MapPin className="h-6 w-6" strokeWidth={1.8} />} highlight={(surveyWorklistPending ?? 0) > 0 || (oldMigToSurvey ?? 0) > 0}>
                 {admin.role === "tax_surveyor" && (
                   <Link href="/admin/my-field-work" className={cardClass}>
                     <span className={iconWrapClass}>
@@ -1190,11 +1203,14 @@ export default function AdminDashboardPage() {
                   </Link>
                 )}
                 {showOldRecords && (
-                  <Link href="/admin/old-records" className={cardClass}>
-                    <span className={iconWrapClass}>
+                  <Link href="/admin/old-records" className={deskCardClass(oldMigToSurvey)}>
+                    <span className={deskIconWrapClass(oldMigToSurvey)}>
                       <ClipboardList className="h-6 w-6" strokeWidth={1.8} />
                     </span>
-                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">Old Records (MIG)</h3>
+                    <h3 className="mb-1.5 text-base font-semibold text-slate-900">
+                      Old Records (MIG)
+                      {oldMigToSurvey ? <span className="ml-2 rounded-full bg-red-600 px-2 py-0.5 text-xs text-white">{oldMigToSurvey}</span> : null}
+                    </h3>
                     <p className="text-sm text-slate-500">
                       Old houses with an old tax receipt but no MUNG id: find the old record ward-wise (old holding no., PID, owner) and add its full details.
                     </p>

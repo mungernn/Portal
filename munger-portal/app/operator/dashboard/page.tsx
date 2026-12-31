@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Store, Building2, ShoppingBag, Award, Download, ClipboardCheck, ClipboardList, RotateCcw, FileUp, Users } from "lucide-react";
 import { fetchMigMyCount, setMigOperatorLogin } from "@/lib/mig-records-api";
+import { fetchOperatorSurveyCounts } from "@/lib/survey-capture-api";
 import { OperatorHeader } from "@/components/operator-header";
 import { OperatorTaskCard } from "@/components/operator-task-card";
 import { DashboardSummaryWidget } from "@/components/dashboard-summary-widget";
@@ -32,6 +33,25 @@ function MigApprovalsCard() {
       icon={ClipboardList}
       title="Old Records (MIG) - Verification"
       description="Verify uploaded old-holding records against the old register and send them to the Tax Daroga."
+      badge={n}
+    />
+  );
+}
+
+/** Surveys the Tax / MIG Surveyors forwarded with GPS + photo, for the counter to enter (plus any sent back). */
+function SurveyEntriesCard() {
+  const [n, setN] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    fetchOperatorSurveyCounts()
+      .then((r) => setN(r.toEnter + r.sentBack))
+      .catch(() => setN(undefined));
+  }, []);
+  return (
+    <OperatorTaskCard
+      href="/operator/survey-entries"
+      icon={ClipboardCheck}
+      title="Surveys to Enter"
+      description="Holdings surveyed in the field (GPS + photo sent): enter the details from the survey form and upload its PDF."
       badge={n}
     />
   );
@@ -90,6 +110,8 @@ export default function OperatorDashboardPage() {
             title="Property Survey Worklist"
             description="Holdings added with only old ARV values, awaiting a real physical survey."
           />
+
+          <SurveyEntriesCard />
 
           <MigApprovalsCard />
 

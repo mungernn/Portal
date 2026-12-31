@@ -1,3 +1,4 @@
+import { getHoldingNotePdf, getHoldingNotes, postHoldingNote } from "../controllers/surveyCapture.controller";
 import { Router } from "express";
 import { getPropertyByHoldingNo, postPropertyLookup, postRecordPropertySurvey, getPropertySurveyList, getPropertySurveyCounts } from "../controllers/property.controller";
 import { listPendingOperatorEntryHandler, submitOperatorEntryHandler } from "../controllers/migratedHoldingSurvey.controller";
@@ -138,6 +139,10 @@ propertyRouter.get("/:holdingNo/resurvey-flags", requireOperatorOrAdmin, listRes
 
 // POST /api/v1/properties/:holdingNo/discrepancy - a Tax Collector submits the complete corrected property details found during field collection
 propertyRouter.post("/:holdingNo/discrepancy", requireOperatorOrAdmin, postReportPropertyDiscrepancy);
+// Holding notes (migration 234): comments + a PDF by the counter / agency operator, seen by every official.
+propertyRouter.get("/:holdingNo/notes", requireOperatorOrAdmin, getHoldingNotes);
+propertyRouter.post("/:holdingNo/notes", requireOperatorOrAdmin, postHoldingNote);
+propertyRouter.get("/:holdingNo/notes/:id/pdf", requireOperatorOrAdmin, getHoldingNotePdf);
 
 // PUT /api/v1/properties/:holdingNo/collector-details - a Tax Collector records solid waste user type + tap water connection status
 propertyRouter.get("/:holdingNo/solid-waste-request", requireOperatorOrAdmin, getLatestSolidWasteRequest);

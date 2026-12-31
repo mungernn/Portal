@@ -5,8 +5,9 @@ export type PropertyDiscrepancyStatus = "pending" | "approved" | "rejected" | "r
 
 export interface PropertyDiscrepancyRequestRow {
   /** Migration 225: 'survey' = a Property Survey Worklist survey (Tax Daroga only); default 'discrepancy'.
-   *  Migration 232: 'agency' = an agency operator's correction (DMC or Municipal Commissioner). */
-  purpose?: "discrepancy" | "survey" | "agency";
+   *  Migration 232: 'agency' = an agency operator's correction (DMC or Municipal Commissioner).
+   *  Migration 234: 'operator_survey' = a surveyor's capture entered by the counter operator (TD -> CM -> DMC). */
+  purpose?: "discrepancy" | "survey" | "agency" | "operator_survey";
   id: number;
   holding_no: string;
   reported_by_username: string;
@@ -30,6 +31,8 @@ export interface PropertyDiscrepancyRequestRow {
   previous_receipt_photo_path: string | null;
   aadhaar_photo_path: string | null;
   owner_photo_path: string | null;
+  /** The surveyor's filled survey form (PDF) on an operator-entered survey (migration 234). */
+  survey_form_path?: string | null;
   reverted_by: string | null;
   reverted_by_role: string | null;
   reverted_from_stage: string | null;

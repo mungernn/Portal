@@ -1865,7 +1865,7 @@ export async function savePropertyAdmin(holdingNo: string, payload: Record<strin
 export interface PropertyDiscrepancyRequest {
   id: number;
   /** 'survey' = a Property Survey Worklist survey (the Tax Daroga checks it; floors are the surveyor's). */
-  purpose?: "discrepancy" | "survey" | "agency";
+  purpose?: "discrepancy" | "survey" | "agency" | "operator_survey";
   holding_no: string;
   reported_by_username: string;
   reported_by_display_name: string;
@@ -1885,6 +1885,8 @@ export interface PropertyDiscrepancyRequest {
   previous_receipt_photo_path?: string | null;
   aadhaar_photo_path?: string | null;
   owner_photo_path?: string | null;
+  /** An operator-entered survey: the PDF of the surveyor's filled survey form. */
+  survey_form_path?: string | null;
   reverted_by: string | null;
   reverted_by_role: string | null;
   reverted_from_stage: string | null;
@@ -1894,7 +1896,7 @@ export interface PropertyDiscrepancyRequest {
 
 export interface ReportDiscrepancyInput {
   /** 'survey' = a Property Survey Worklist survey by the ward's Tax Surveyor. */
-  purpose?: "discrepancy" | "survey" | "agency";
+  purpose?: "discrepancy" | "survey" | "agency" | "operator_survey";
   discrepancyNotes: string;
   proposedData: Record<string, unknown>;
   gpsLat?: number | null;
@@ -1958,7 +1960,7 @@ export interface PropertyDiscrepancyApproval {
 /** The holding photo the Tax Collector attached at submission. */
 export async function fetchDiscrepancyPhotoBlobUrl(
   id: number,
-  kind: "holding" | "receipt" | "aadhaar" | "owner" = "holding",
+  kind: "holding" | "receipt" | "aadhaar" | "owner" | "survey_form" = "holding",
 ): Promise<string> {
   const res = await fetch(`${API_BASE_URL}/admin/property-discrepancy-requests/${id}/photo/${kind}`, { headers: authHeaders() });
   if (!res.ok) throw new Error("Could not load this photo.");

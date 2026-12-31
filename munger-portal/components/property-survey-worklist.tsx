@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { AlertCircle, ClipboardCheck, Loader2, Printer } from "lucide-react";
 import { SurveyWardListPrint } from "@/components/survey-ward-list";
+import { ForwardToOperatorButton } from "@/components/survey/forward-to-operator";
 import {
   fetchPropertySurveyCounts,
   fetchPropertySurveyList,
@@ -16,6 +17,7 @@ const STATE_LABEL: Record<PropertySurveyListEntry["state"], string> = {
   sent_back: "Sent back by the Tax Daroga",
   visited_earlier: "Visited earlier - details to be entered",
   with_tax_daroga: "With the Tax Daroga",
+  with_operator: "With the counter operator for entry",
 };
 
 /**
@@ -49,6 +51,7 @@ export function PropertySurveyWorklist({
   const num = (v: string | null) => parseInt((v ?? "").replace(/\D/g, ""), 10) || Number.MAX_SAFE_INTEGER;
   const printRows = [...shown].sort((a, b) => num(a.old_holding_no) - num(b.old_holding_no) || a.holding_no.localeCompare(b.holding_no));
 
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     setList(null);
     setError(null);
@@ -58,7 +61,7 @@ export function PropertySurveyWorklist({
     fetchPropertySurveyCounts(adminToken)
       .then(setCounts)
       .catch(() => setCounts(null));
-  }, [tab, adminToken]);
+  }, [tab, adminToken, reload]);
 
   const surveyor = (p: PropertySurveyListEntry) =>
     p.assigned_surveyor
@@ -77,6 +80,7 @@ export function PropertySurveyWorklist({
           {isDaroga ? "Check & approve" : "View"}
         </Link>
       );
+    if (p.state === "with_operator") return null;
     if (!isSurveyor || !mine(p)) return null;
     if (p.state === "sent_back" && p.request_id)
       return (
@@ -85,12 +89,20 @@ export function PropertySurveyWorklist({
         </Link>
       );
     return (
-      <Link
-        href={`/admin/report-property-discrepancy?holding=${encodeURIComponent(p.holding_no)}&purpose=survey`}
-        className={`${btn} bg-nnm-blue text-white`}
-      >
-        Survey
-      </Link>
+      <div className="flex shrink-0 flex-col items-end gap-1.5">
+        <Link
+          href={`/admin/report-property-discrepancy?holding=${encodeURIComponent(p.holding_no)}&purpose=survey`}
+          className={`${btn} bg-nnm-blue text-white`}
+        >
+          Survey (full form)
+        </Link>
+        <ForwardToOperatorButton
+          compact
+          target={{ holdingNo: p.holding_no }}
+          label={`${p.holding_no} - ${p.owner_name}`}
+          onDone={() => setReload((n) => n + 1)}
+        />
+      </div>
     );
   }
 
@@ -232,6 +244,12 @@ export function PropertySurveyWorklist({
                     </p>
                   )}
                   {p.state === "visited_earlier" && <p className="mt-1 text-xs text-slate-500">{STATE_LABEL.visited_earlier}.</p>}
+                  {p.state === "with_operator" && (
+                    <p className="mt-1 text-xs text-blue-700">
+                      GPS + photo sent by {p.surveyed_by ?? "the surveyor"} - with the counter operator for entry
+                      {p.revert_comment ? ` (sent back${p.reverted_by ? ` by ${p.reverted_by}` : ""}: ${p.revert_comment})` : ""}.
+                    </p>
+                  )}
                   {p.state === "with_tax_daroga" && (
                     <p className="mt-1 text-xs text-green-700">
                       Surveyed by {p.surveyed_by ?? "-"}

@@ -148,11 +148,16 @@ export const OLD_HOLDING_ENTRY_STAGE_ORDER: AdminRole[] = ["tax_daroga", "city_m
 
 /** The desk a new or corrected (resubmitted) request starts at. */
 /** What a details entry is for: a discrepancy / old-holding entry, or a Property Survey Worklist survey (migration 225). */
-export type DiscrepancyPurpose = "discrepancy" | "survey" | "agency";
+export type DiscrepancyPurpose = "discrepancy" | "survey" | "agency" | "operator_survey";
 
 /** A holding correction raised by an agency operator (migration 232): straight to the Deputy Municipal Commissioner -
  *  the DMC or the Municipal Commissioner (either one) approves. */
 export const AGENCY_CORRECTION_STAGE_ORDER: AdminRole[] = ["deputy_commissioner"];
+
+/** A survey the surveyor captured (GPS + photo) and the counter operator entered in full (migration 234) - a worklist
+ *  holding or an old MIG holding: Tax Daroga -> City Manager -> DMC; the DMC's approval applies it (and for an old MIG
+ *  holding gives the MNN- number). */
+export const OPERATOR_SURVEY_STAGE_ORDER: AdminRole[] = ["tax_daroga", "city_manager", "deputy_commissioner"];
 
 /** The chain of a Property Survey Worklist survey: the Tax Daroga checks, corrects the overall details and approves. */
 export const SURVEY_WORKLIST_STAGE_ORDER: AdminRole[] = ["tax_daroga"];
@@ -160,6 +165,7 @@ export const SURVEY_WORKLIST_STAGE_ORDER: AdminRole[] = ["tax_daroga"];
 export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string | null, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole {
   if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER[0]!;
   if (purpose === "agency") return AGENCY_CORRECTION_STAGE_ORDER[0]!;
+  if (purpose === "operator_survey") return OPERATOR_SURVEY_STAGE_ORDER[0]!;
   if (holdingNo.startsWith("MUNG-MIG")) return reporterRole === "tax_daroga" ? "city_manager" : "tax_daroga";
   return PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER[0]!;
 }
@@ -168,6 +174,7 @@ export function firstDiscrepancyStage(holdingNo: string, reporterRole?: string |
 export function discrepancyStagesFor(holdingNo: string, purpose: DiscrepancyPurpose = "discrepancy"): AdminRole[] {
   if (purpose === "survey") return SURVEY_WORKLIST_STAGE_ORDER;
   if (purpose === "agency") return AGENCY_CORRECTION_STAGE_ORDER;
+  if (purpose === "operator_survey") return OPERATOR_SURVEY_STAGE_ORDER;
   return holdingNo.startsWith("MUNG-MIG") ? OLD_HOLDING_ENTRY_STAGE_ORDER : PROPERTY_DISCREPANCY_APPROVAL_STAGE_ORDER;
 }
 

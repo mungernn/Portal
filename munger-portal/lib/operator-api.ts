@@ -576,8 +576,9 @@ export interface PropertySurveyListEntry {
   assigned_surveyor: string | null;
   assigned_surveyor_code: string | null;
   assigned_surveyor_username: string | null;
-  /** new | sent_back (by the Tax Daroga) | visited_earlier (old "record survey" step; details still to enter) | with_tax_daroga */
-  state: "new" | "sent_back" | "visited_earlier" | "with_tax_daroga";
+  /** new | sent_back (by the Tax Daroga) | visited_earlier (old "record survey" step; details still to enter) | with_tax_daroga
+   *  | with_operator (the surveyor sent its GPS + photo; the counter operator enters the details) */
+  state: "new" | "sent_back" | "visited_earlier" | "with_tax_daroga" | "with_operator";
   request_id: number | null;
   revert_comment: string | null;
   reverted_by: string | null;

@@ -16,6 +16,12 @@ const PROPERTY_COLUMNS = [
   // Holding tax exemption (migration 118) - must move with the holding.
   "is_tax_exempt", "tax_exempt_category", "tax_exempt_order_no", "tax_exempt_order_date",
   "tax_exempt_from_year", "tax_exempt_remarks", "tax_exempt_order_doc_id",
+  // Every other column of the holding moves with it too - these were being dropped (the owner's Aadhaar number
+  // was lost when an old MUNG-MIG- holding was renumbered to MNN- on final approval). Only pk_id is fresh.
+  "penalty", "outstanding_demand", "khesra_no", "survey_sheet_no", "khata_no", "aadhaar_number",
+  "geometry_type", "geometry_coordinates", "geometry_captured_by", "geometry_captured_at",
+  "survey_status", "surveyor_name", "surveyor_id_number", "survey_date", "water_connection_status", "water_connection_count",
+  "collector_details_by", "collector_details_at", "vacant_arv", "survey_ward", "duplicate_of_holding_no",
 ];
 
 /**
@@ -97,6 +103,8 @@ async function moveHoldingNo(client: PoolClient, oldHoldingNo: string, newHoldin
     ["gis_holding_map_requests", "holding_no"],
     ["gis_polygon_holdings", "holding_no"],
     ["usage_reclass_reviews", "holding_no"],
+    ["survey_captures", "holding_no"],
+    ["holding_notes", "holding_no"],
   ] as const) {
     await client.query(`UPDATE ${table} SET ${column} = $1 WHERE ${column} = $2`, [newHoldingNo, oldHoldingNo]);
   }

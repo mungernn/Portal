@@ -49,6 +49,10 @@ const RULES: Rule[] = [
   { method: "GET", path: /^\/admin\/property-discrepancy-requests\/\d+$/ },
   { method: "GET", path: new RegExp(`^/admin/property-discrepancy-requests/\\d+/photo/${seg}$`) },
   { method: "POST", path: /^\/admin\/property-discrepancy-requests\/\d+\/resubmit$/ },
+  // Holding notes (migration 234): comments + a PDF for future reference.
+  { method: "GET", path: new RegExp(`^/properties/${seg}/notes$`), check: (m) => !NOT_A_HOLDING.has(decodeURIComponent(m[1]!)) },
+  { method: "POST", path: new RegExp(`^/properties/${seg}/notes$`), check: (m) => !NOT_A_HOLDING.has(decodeURIComponent(m[1]!)) },
+  { method: "GET", path: new RegExp(`^/properties/${seg}/notes/\\d+/pdf$`) },
   // ... and the correction form's own saved drafts.
   { method: "GET", path: /^\/admin\/survey-drafts$/ },
   { method: "POST", path: /^\/admin\/survey-drafts$/ },

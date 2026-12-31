@@ -16,6 +16,7 @@ import {
 } from "@/lib/admin-api";
 import type { PropertyDiscrepancyRequest } from "@/lib/admin-api";
 import { ADMIN_ROLE_LABELS } from "@/lib/admin-auth";
+import { HoldingNotesPanel } from "@/components/holding-notes-panel";
 import {
   AdminPropertyDetailsForm,
   propertyFormFromProposedData,
@@ -204,6 +205,12 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                     Correction raised by the agency operator - for the DMC or the Municipal Commissioner (either one) to decide.
                   </p>
                 )}
+                {detail.request.purpose === "operator_survey" && (
+                  <p className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-nnm-blue">
+                    Field survey - the surveyor sent the GPS location and photo; the counter operator entered the details from his filled
+                    survey form (PDF below). Tax Daroga → City Manager → DMC.
+                  </p>
+                )}
                 {detail.request.purpose === "survey" && (
                   <p className="mt-1 inline-block rounded bg-blue-50 px-2 py-0.5 text-xs font-semibold text-nnm-blue">
                     Property Survey Worklist - survey by the ward&apos;s Tax Surveyor. The Tax Daroga can correct the overall details (plot
@@ -211,12 +218,13 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                   </p>
                 )}
                 <p className="mt-1 text-sm text-slate-500">
-                  {detail.request.purpose === "survey" ? "Surveyed" : "Reported"} by {detail.request.reported_by_display_name} on{" "}
+                  {detail.request.purpose === "survey" ? "Surveyed" : detail.request.purpose === "operator_survey" ? "Entered" : "Reported"} by{" "}
+                  {detail.request.reported_by_display_name} on{" "}
                   {new Date(detail.request.reported_at).toLocaleString("en-IN")}
                 </p>
                 <p className="mt-2 text-sm text-slate-700">
                   <span className="font-medium">
-                    {detail.request.purpose === "survey"
+                    {detail.request.purpose === "survey" || detail.request.purpose === "operator_survey"
                       ? "Surveyor's remarks:"
                       : detail.request.purpose === "agency"
                         ? "Correction and reason:"
@@ -233,6 +241,24 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                     floors={(detail.request.proposed_data as { floors?: Parameters<typeof FloorChangeSummary>[0]["floors"] }).floors}
                   />
                 </div>
+                {detail.request.survey_form_path && (
+                  <button
+                    onClick={async () => {
+                      const win = window.open("", "_blank");
+                      try {
+                        const url = await fetchDiscrepancyPhotoBlobUrl(id, "survey_form");
+                        if (win) win.location.href = url;
+                        else window.open(url, "_blank");
+                      } catch (err) {
+                        win?.close();
+                        setError(err instanceof Error ? err.message : "Could not open the survey form.");
+                      }
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-nnm-blue px-3 py-1.5 text-xs font-semibold text-nnm-blue"
+                  >
+                    View survey form (PDF)
+                  </button>
+                )}
                 {(detail.request.gps_lat || photoKinds.length > 0) && (
                   <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
                     {detail.request.gps_lat && (
@@ -289,7 +315,7 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                   onChange={setEditForm}
                   usageTypes={formOptions?.usageTypes ?? []}
                   solidWasteChargeTypes={formOptions?.solidWasteChargeTypes ?? []}
-                  floorsLocked={detail.request.purpose === "survey"}
+                  floorsLocked={detail.request.purpose === "survey" || detail.request.purpose === "operator_survey"}
                 />
               ) : (
                 <PropertyChangeReview
@@ -328,7 +354,9 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                                   a.stage === "deputy_commissioner" &&
                                   /^(Approved by|By) the Municipal Commissioner/.test(a.notes ?? "")
                                 ? "Municipal Commissioner"
-                                : ADMIN_ROLE_LABELS[a.stage]}
+                                : (a.stage as string) === "operator"
+                                  ? "Counter Operator"
+                                  : (ADMIN_ROLE_LABELS[a.stage] ?? a.stage)}
                           </span>{" "}
                           ({a.admin_display_name}) {DECISION_LABELS[a.decision] ?? a.decision} -{" "}
                           {new Date(a.decided_at).toLocaleString("en-IN")}
@@ -340,6 +368,8 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                 </ol>
               )}
             </section>
+
+            <HoldingNotesPanel as="admin" holdingNo={detail.request.holding_no} canAdd={false} />
 
             {detail.request.status === "pending" && atMyDesk ? (
               <section className="rounded-xl border border-nnm-blue bg-blue-50 p-6">
@@ -354,7 +384,12 @@ export default function PropertyDiscrepancyRequestDetailPage() {
                       ? "This is still with the Tax Surveyor - as Tax Daroga you can act on it directly; approving sends it straight to the City Manager."
                       : "Approving sends this to the next desk."}{" "}
                   If the entries are substantially wrong, revert it to{" "}
-                  {detail.request.purpose === "agency" ? "the agency operator" : "the Tax Collector"} instead of correcting it yourself.
+                  {detail.request.purpose === "agency"
+                    ? "the agency operator"
+                    : detail.request.purpose === "operator_survey"
+                      ? "the counter operator"
+                      : "the Tax Collector"}{" "}
+                  instead of correcting it yourself.
                 </p>
                 <textarea
                   value={notes}

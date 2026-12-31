@@ -21,7 +21,11 @@ export const propertyDiscrepancyRepository = {
     /** Where the chain starts (firstDiscrepancyStage); default the Tax Surveyor. */
     firstStage?: string;
     /** 'survey' for a Property Survey Worklist survey (migration 225). */
-    purpose?: "discrepancy" | "survey" | "agency";
+    purpose?: "discrepancy" | "survey" | "agency" | "operator_survey";
+    /** The surveyor's filled survey form (PDF) - an operator-entered survey (migration 234). */
+    surveyFormPath?: string | null;
+    /** Who the submission is logged under: default the Tax Collector's stage; 'operator' / 'agency_operator'. */
+    submittedStage?: string;
   }): Promise<PropertyDiscrepancyRequestRow> {
     const client = await pool.connect();
     try {
@@ -29,8 +33,8 @@ export const propertyDiscrepancyRepository = {
       const { rows } = await client.query<PropertyDiscrepancyRequestRow>(
         `INSERT INTO property_discrepancy_requests (
           holding_no, reported_by_username, reported_by_display_name, discrepancy_notes, proposed_data, current_stage,
-          gps_lat, gps_lng, photo_path, previous_receipt_photo_path, aadhaar_photo_path, owner_photo_path, purpose
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
+          gps_lat, gps_lng, photo_path, previous_receipt_photo_path, aadhaar_photo_path, owner_photo_path, purpose, survey_form_path
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
         RETURNING *`,
         [
           input.holdingNo,
@@ -46,6 +50,7 @@ export const propertyDiscrepancyRepository = {
           input.aadhaarPhotoPath,
           input.ownerPhotoPath,
           input.purpose ?? "discrepancy",
+          input.surveyFormPath ?? null,
         ],
       );
       const request = rows[0]!;
@@ -53,7 +58,7 @@ export const propertyDiscrepancyRepository = {
         `INSERT INTO property_discrepancy_approvals (
           discrepancy_request_id, stage, decision, admin_username, admin_display_name, notes, data_snapshot
         ) VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-        [request.id, "tax_collector", "submitted", input.reportedByUsername, input.reportedByDisplayName, input.discrepancyNotes, JSON.stringify(input.proposedData)],
+        [request.id, input.submittedStage ?? "tax_collector", "submitted", input.reportedByUsername, input.reportedByDisplayName, input.discrepancyNotes, JSON.stringify(input.proposedData)],
       );
       await client.query("COMMIT");
       return request;
@@ -252,6 +257,7 @@ export const propertyDiscrepancyRepository = {
         input.photoPath,
         input.previousReceiptPhotoPath,
         input.aadhaarPhotoPath,
+        input.ownerPhotoPath,
       ],
     );
     return rows[0] ?? null;

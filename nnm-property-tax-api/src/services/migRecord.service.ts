@@ -141,6 +141,9 @@ interface RecordRow {
   entry_by: string | null;
   entry_id: string | null;
   entry_by_username: string | null;
+  entry_purpose: string | null;
+  /** GPS + photo forwarded to the counter operator for entry (migration 234) - by whom. */
+  with_operator_by: string | null;
 }
 
 const num = (v: string | null) => (v === null ? null : Number(v));
@@ -197,8 +200,10 @@ function view(r: RecordRow) {
           by: r.entry_by,
           id: r.entry_id ? Number(r.entry_id) : null,
           byUsername: r.entry_by_username,
+          purpose: r.entry_purpose,
         }
       : null,
+    withOperatorBy: r.with_operator_by,
   };
 }
 export type MigRecordView = ReturnType<typeof view>;
@@ -214,9 +219,10 @@ const SELECT = `SELECT r.*, ${pidShared("r")} AS pid_shared,
              WHERE upper(btrim(p.old_pid)) = upper(btrim(r.old_pid)) AND p.holding_no IS DISTINCT FROM r.holding_no LIMIT 3)) x)
        END AS pid_with,
        e.status AS entry_status, e.current_stage AS entry_stage, e.reported_by_display_name AS entry_by,
-       e.id AS entry_id, e.reported_by_username AS entry_by_username
+       e.id AS entry_id, e.reported_by_username AS entry_by_username, e.purpose AS entry_purpose,
+       (SELECT sc.captured_by_name FROM survey_captures sc WHERE sc.holding_no = r.holding_no AND sc.status = 'with_operator' LIMIT 1) AS with_operator_by
   FROM mig_records r
-  LEFT JOIN LATERAL (SELECT d.id, d.status, d.current_stage, d.reported_by_display_name, d.reported_by_username FROM property_discrepancy_requests d
+  LEFT JOIN LATERAL (SELECT d.id, d.status, d.current_stage, d.reported_by_display_name, d.reported_by_username, d.purpose FROM property_discrepancy_requests d
                       WHERE d.holding_no = r.holding_no AND d.status IN ('pending', 'reverted') ORDER BY d.id DESC LIMIT 1) e ON true`;
 
 const PAGE = 50;

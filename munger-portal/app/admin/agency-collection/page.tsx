@@ -5,6 +5,7 @@ import { AlertCircle, Loader2, Lock, Receipt, Search } from "lucide-react";
 import { MobileHoldingLookup } from "@/components/mobile-holding-lookup";
 import { AdminHeader } from "@/components/admin-header";
 import { PaymentForm } from "@/components/operator/payment-form";
+import { HoldingNotesPanel } from "@/components/holding-notes-panel";
 import { ReceiptView } from "@/components/operator/receipt-view";
 import { PropertyDocumentHistory } from "@/components/operator/property-document-history";
 import { CollectPaymentWarningDialog } from "@/components/collect-payment-warning-dialog";
@@ -109,6 +110,11 @@ export default function AgencyCollectionPage() {
               setQuery("");
             }}
           />
+          {p && (
+            <div className="mt-6 print:hidden">
+              <HoldingNotesPanel as="admin" holdingNo={p.holding_no} canAdd receiptNo={receipt.formattedReceiptNo || receipt.receiptNo} />
+            </div>
+          )}
         </main>
       </div>
     );
@@ -266,6 +272,8 @@ export default function AgencyCollectionPage() {
                 </p>
               </div>
             )}
+
+            <HoldingNotesPanel as="admin" holdingNo={p.holding_no} canAdd />
 
             <PropertyDocumentHistory holdingNo={p.holding_no} api={agencyHistoryApi} />
           </>

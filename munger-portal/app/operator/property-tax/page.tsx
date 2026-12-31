@@ -10,6 +10,7 @@ import { mapToFormState } from "@/lib/property-form-state";
 import { PaymentForm } from "@/components/operator/payment-form";
 import { CollectPaymentWarningDialog } from "@/components/collect-payment-warning-dialog";
 import { ReceiptView } from "@/components/operator/receipt-view";
+import { HoldingNotesPanel } from "@/components/holding-notes-panel";
 import { NoticeView } from "@/components/operator/notice-view";
 import { PartPaymentPanel } from "@/components/operator/part-payment-panel";
 import { PropertyDocumentHistory } from "@/components/operator/property-document-history";
@@ -184,13 +185,20 @@ export default function OperatorPropertyTaxPage() {
 
       <main className="mx-auto max-w-3xl px-6 py-10">
         {receipt ? (
-          <ReceiptView
-            receipt={receipt}
-            onNewPayment={() => {
-              setReceipt(null);
-              setShowPayment(false);
-            }}
-          />
+          <>
+            <ReceiptView
+              receipt={receipt}
+              onNewPayment={() => {
+                setReceipt(null);
+                setShowPayment(false);
+              }}
+            />
+            {mode.kind === "edit" && (
+              <div className="mt-6 print:hidden">
+                <HoldingNotesPanel as="operator" holdingNo={mode.holdingNo} canAdd receiptNo={receipt.formattedReceiptNo || receipt.receiptNo} />
+              </div>
+            )}
+          </>
         ) : notice ? (
           <NoticeView notice={notice} onClose={() => setNotice(null)} />
         ) : (
@@ -420,6 +428,8 @@ export default function OperatorPropertyTaxPage() {
                     onSuccess={setReceipt}
                   />
                 )}
+
+                <HoldingNotesPanel as="operator" holdingNo={mode.holdingNo} canAdd />
 
                 <PropertyDocumentHistory holdingNo={mode.holdingNo} />
               </div>

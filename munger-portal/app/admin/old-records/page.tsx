@@ -8,6 +8,7 @@ import { SurveyWardListPrint, type SurveyWardList } from "@/components/survey-wa
 import { AlreadyRegisteredButton, AlreadyRegisteredPending } from "@/components/admin/already-registered";
 import { fetchAlreadyRegistered } from "@/lib/survey-field-api";
 import { AdminHeader } from "@/components/admin-header";
+import { ForwardToOperatorButton } from "@/components/survey/forward-to-operator";
 import { OldRecordsDashboard } from "@/components/old-records-dashboard";
 import { useAdminGuard } from "@/lib/use-admin-guard";
 import { ADMIN_ROLE_LABELS, type AdminRole } from "@/lib/admin-auth";
@@ -121,9 +122,19 @@ export default function OldRecordsPage() {
     if (pending) return <AlreadyRegisteredPending holdingNo={pending} />;
     const main = surveyAction(r);
     const open = r.status === "approved" || r.status === "taken_up";
+    // A Tax / MIG Surveyor may send just the GPS + photo; the counter operator then enters the details from his survey form.
+    const canForward = (admin.role === "tax_surveyor" || admin.role === "mig_surveyor") && open && !r.entry && !r.withOperatorBy;
     return (
       <div className="flex flex-col items-end gap-1.5">
         {main}
+        {canForward && (
+          <ForwardToOperatorButton
+            compact
+            target={r.status === "approved" ? { migRecordId: r.id } : { holdingNo: r.holdingNo ?? "" }}
+            label={`${r.status === "approved" ? `MIG ${r.migNo}` : r.holdingNo} - ${r.ownerName ?? ""}`}
+            onDone={() => load()}
+          />
+        )}
         {open && (
           <AlreadyRegisteredButton
             target={{ kind: "mig", recordId: r.id }}
@@ -134,6 +145,18 @@ export default function OldRecordsPage() {
     );
   };
   const surveyAction = (r: MigRecord) => {
+    if (r.withOperatorBy)
+      return (
+        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold text-blue-800">
+          GPS + photo sent by {r.withOperatorBy} - with the counter operator
+        </span>
+      );
+    if (r.entry?.status === "reverted" && r.entry.purpose === "operator_survey")
+      return (
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+          Sent back to the counter operator
+        </span>
+      );
     if (r.status === "approved")
       return (
         <button

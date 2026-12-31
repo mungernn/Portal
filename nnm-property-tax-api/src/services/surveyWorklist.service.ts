@@ -27,8 +27,9 @@ export interface WorklistRow {
   assigned_surveyor: string | null;
   assigned_surveyor_code: string | null;
   assigned_surveyor_username: string | null;
-  /** to_survey rows: 'new' | 'sent_back' | 'visited_earlier'; with_tax_daroga rows: 'with_tax_daroga'. */
-  state: "new" | "sent_back" | "visited_earlier" | "with_tax_daroga";
+  /** to_survey rows: 'new' | 'sent_back' | 'visited_earlier'; with_tax_daroga rows: 'with_tax_daroga' (under approval)
+   *  or 'with_operator' (GPS + photo forwarded to the counter operator for entry). */
+  state: "new" | "sent_back" | "visited_earlier" | "with_tax_daroga" | "with_operator";
   request_id: number | null;
   revert_comment: string | null;
   reverted_by: string | null;
@@ -42,7 +43,10 @@ const BASE = `
          ws.display_name AS assigned_surveyor, ws.username AS assigned_surveyor_username,
          COALESCE(NULLIF(btrim(ad.tax_collector_code), ''), ws.username) AS assigned_surveyor_code,
          CASE WHEN r.status = 'pending' THEN 'with_tax_daroga'
+              -- GPS + photo forwarded to the counter operator (migration 234); an operator entry sent back stays there
+              WHEN r.status = 'reverted' AND r.purpose = 'operator_survey' THEN 'with_operator'
               WHEN r.status = 'reverted' THEN 'sent_back'
+              WHEN EXISTS (SELECT 1 FROM survey_captures sc WHERE sc.holding_no = p.holding_no AND sc.status = 'with_operator') THEN 'with_operator'
               WHEN p.survey_status = 'surveyed' THEN 'visited_earlier'
               ELSE 'new' END AS state,
          r.id AS request_id, r.revert_comment, r.reverted_by,
@@ -52,9 +56,9 @@ const BASE = `
     LEFT JOIN LATERAL (SELECT * FROM ward_surveyor(p.ward)) ws ON TRUE
     LEFT JOIN admins ad ON ad.username = ws.username
     LEFT JOIN LATERAL (
-      SELECT d.id, d.status, d.revert_comment, d.reverted_by, d.reported_by_display_name, d.reported_at
+      SELECT d.id, d.status, d.purpose, d.revert_comment, d.reverted_by, d.reported_by_display_name, d.reported_at
         FROM property_discrepancy_requests d
-       WHERE d.holding_no = p.holding_no AND d.purpose = 'survey' AND d.status IN ('pending', 'reverted')
+       WHERE d.holding_no = p.holding_no AND d.purpose IN ('survey', 'operator_survey') AND d.status IN ('pending', 'reverted')
        ORDER BY d.id DESC LIMIT 1) r ON TRUE
    WHERE p.survey_status IS NOT NULL AND p.holding_no NOT LIKE 'MUNG-MIG-%'`;
 
@@ -72,7 +76,8 @@ async function scopeFor(admin: AdminTokenPayload | undefined): Promise<string[] 
 export async function listSurveyWorklist(admin: AdminTokenPayload | undefined, tab: WorklistTab): Promise<WorklistRow[]> {
   const scope = await scopeFor(admin);
   const params: unknown[] = [];
-  let where = tab === "with_tax_daroga" ? "state = 'with_tax_daroga'" : "state <> 'with_tax_daroga'";
+  let where =
+    tab === "with_tax_daroga" ? "state IN ('with_tax_daroga', 'with_operator')" : "state NOT IN ('with_tax_daroga', 'with_operator')";
   if (scope) {
     params.push(scope);
     where += ` AND ward = ANY($1::text[])`;
@@ -90,9 +95,9 @@ export async function listSurveyWorklist(admin: AdminTokenPayload | undefined, t
 export async function surveyWorklistCounts(admin: AdminTokenPayload | undefined) {
   const scope = await scopeFor(admin);
   const { rows } = await pool.query<{ to_survey: number; sent_back: number; with_tax_daroga: number }>(
-    `SELECT count(*) FILTER (WHERE state <> 'with_tax_daroga')::int AS to_survey,
+    `SELECT count(*) FILTER (WHERE state NOT IN ('with_tax_daroga', 'with_operator'))::int AS to_survey,
             count(*) FILTER (WHERE state = 'sent_back')::int AS sent_back,
-            count(*) FILTER (WHERE state = 'with_tax_daroga')::int AS with_tax_daroga
+            count(*) FILTER (WHERE state IN ('with_tax_daroga', 'with_operator'))::int AS with_tax_daroga
        FROM (${BASE}) w ${scope ? "WHERE ward = ANY($1::text[])" : ""}`,
     scope ? [scope] : [],
   );

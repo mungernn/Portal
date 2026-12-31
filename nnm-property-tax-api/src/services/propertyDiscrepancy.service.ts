@@ -47,8 +47,23 @@ async function assertCanSurveyWorklistHolding(holdingNo: string, admin: AdminTok
   if (r.surveyor && r.surveyor !== admin.username) throw new ApiError(403, "This holding's ward is assigned to another Tax Surveyor.");
 }
 
+/** A survey of a holding (a worklist survey, or one the counter operator entered from a surveyor's capture). */
+const isSurveyPurpose = (p: string | null | undefined) => p === "survey" || p === "operator_survey";
+
+/** A surveyor's GPS + photo forwarded to the counter operator (migration 234): the full entry is the operator's then. */
+async function assertNoOpenCapture(holdingNo: string) {
+  const { rows } = await pool.query<{ captured_by_name: string }>(
+    `SELECT captured_by_name FROM survey_captures WHERE holding_no = $1 AND status = 'with_operator'`,
+    [holdingNo],
+  );
+  if (rows[0])
+    throw ApiError.badRequest(
+      `${rows[0].captured_by_name} has already sent this holding's GPS location and photo to the counter operator - its details are being entered there.`,
+    );
+}
+
 /** The surveyor's name and code go on the holding when a worklist survey is submitted (no longer typed in by hand). */
-async function markWorklistSurveyed(holdingNo: string, admin: AdminTokenPayload) {
+export async function markWorklistSurveyed(holdingNo: string, admin: Pick<AdminTokenPayload, "username" | "displayName">) {
   await pool.query(
     `UPDATE properties p
         SET survey_status = 'surveyed', surveyor_name = $2,
@@ -159,10 +174,15 @@ export async function reportPropertyDiscrepancy(
   proposedData: PropertySaveInput,
   photos: DiscrepancyPhotoInputs,
   purpose: DiscrepancyPurpose = "discrepancy",
+  /** An operator-entered survey (migration 234): the surveyor's photo (already stored), the survey form PDF, and the
+   *  stage the submission is logged under. */
+  operatorEntry?: { photoPath: string; surveyFormPath: string; submittedStage: string },
 ): Promise<PropertyDiscrepancyRequestRow> {
   const property = await propertyRepository.findByHoldingNo(holdingNo);
   if (!property) throw ApiError.notFound("Holding not found.");
+  if (purpose === "operator_survey" && !operatorEntry) throw ApiError.badRequest("An operator survey entry needs the surveyor's capture.");
   if (purpose === "survey") await assertCanSurveyWorklistHolding(holdingNo, admin);
+  if (purpose !== "operator_survey") await assertNoOpenCapture(holdingNo);
   if (!proposedData.aadhaarNumber?.trim() && !proposedData.ownerDeceased && !proposedData.aadhaarRefused) {
     throw ApiError.badRequest("The holding owner's Aadhaar number is required (or tick that the owner has died / does not agree to give Aadhaar).");
   }
@@ -175,7 +195,8 @@ export async function reportPropertyDiscrepancy(
 
   const oldHolding = holdingNo.startsWith(MIGRATED_HOLDING_NO_PREFIX);
   const needs = discrepancyPhotoNeeds(property, await propertyRepository.findFloorsByHoldingNo(holdingNo), proposedData);
-  const missing = missingDiscrepancyPhotos(
+  // An operator-entered survey: the surveyor's filled form (PDF) is the evidence, and his photo the site photo.
+  const missing = operatorEntry ? null : missingDiscrepancyPhotos(
     needs,
     {
       site: !!photos.photoBase64Data,
@@ -187,9 +208,16 @@ export async function reportPropertyDiscrepancy(
     oldHolding,
   );
   if (missing) throw ApiError.badRequest(missing);
-  keepPaidTillWithoutReceipt(proposedData, oldHolding, !!photos.previousReceiptPhotoBase64Data, property.tax_paid_till_year as string | null);
+  // For an operator entry the surveyor's form (with the old receipt details) is the evidence.
+  keepPaidTillWithoutReceipt(
+    proposedData,
+    oldHolding,
+    !!photos.previousReceiptPhotoBase64Data || !!operatorEntry,
+    property.tax_paid_till_year as string | null,
+  );
 
   const savedPhotos = await saveAllDiscrepancyPhotos(holdingNo, photos);
+  if (operatorEntry) savedPhotos.photoPath = operatorEntry.photoPath;
 
   const created = await propertyDiscrepancyRepository.create({
     holdingNo,
@@ -202,6 +230,8 @@ export async function reportPropertyDiscrepancy(
     ...savedPhotos,
     firstStage: firstDiscrepancyStage(holdingNo, admin.role, purpose),
     purpose,
+    surveyFormPath: operatorEntry?.surveyFormPath ?? null,
+    submittedStage: operatorEntry?.submittedStage ?? (admin.role === "agency_operator" ? "agency_operator" : undefined),
   });
   if (purpose === "survey") await markWorklistSurveyed(holdingNo, admin);
   return created;
@@ -301,7 +331,7 @@ export async function approveDiscrepancyAtCurrentStage(
       : editedInput;
 
   // A worklist survey's floors are the surveyor's alone: the Tax Daroga corrects the overall details, never the floors.
-  if (request.purpose === "survey" && editedData) {
+  if (isSurveyPurpose(request.purpose) && editedData) {
     const surveyed = request.proposed_data as PropertySaveInput;
     editedData.floors = surveyed.floors;
     editedData.floorChange = surveyed.floorChange;
@@ -357,7 +387,7 @@ export async function approveDiscrepancyAtCurrentStage(
 
   // A worklist survey approved: the holding leaves the worklist (and a holding blocked for missing area / floors is
   // released). If its details are somehow still incomplete it goes back to be surveyed.
-  if (request.purpose === "survey") {
+  if (isSurveyPurpose(request.purpose)) {
     await propertyRepository.releaseResurveyIfComplete(request.holding_no);
     await pool.query(
       `UPDATE properties SET survey_status = CASE WHEN resurvey_required THEN 'to_be_surveyed' ELSE NULL END
@@ -413,7 +443,7 @@ export async function rejectDiscrepancyAtCurrentStage(
     throw ApiError.badRequest("This request was already reviewed by someone else.");
   }
   // A rejected worklist survey: the holding is back on the worklist, to be surveyed again.
-  if (request.purpose === "survey")
+  if (isSurveyPurpose(request.purpose))
     await pool.query(`UPDATE properties SET survey_status = 'to_be_surveyed' WHERE holding_no = $1 AND survey_status IS NOT NULL`, [request.holding_no]);
   return finalized;
 }
@@ -481,7 +511,9 @@ export async function resubmitDiscrepancyAfterRevert(
   const request = await propertyDiscrepancyRepository.findById(id);
   if (!request) throw ApiError.notFound("Discrepancy request not found");
   if (request.status !== "reverted") throw ApiError.badRequest("This request isn't currently awaiting correction.");
-  if (request.reported_by_username !== admin.username)
+  // An operator-entered survey is the counter's: any counter operator may correct and resend it.
+  const operatorSurvey = request.purpose === "operator_survey";
+  if (operatorSurvey ? (admin.role as string) !== "operator" : request.reported_by_username !== admin.username)
     throw new ApiError(403, "Only the officer who originally entered this can resubmit it.");
   if (!proposedData.aadhaarNumber?.trim() && !proposedData.ownerDeceased && !proposedData.aadhaarRefused) {
     throw ApiError.badRequest("The holding owner's Aadhaar number is required (or tick that the owner has died / does not agree to give Aadhaar).");
@@ -491,8 +523,9 @@ export async function resubmitDiscrepancyAfterRevert(
     if (current) {
       const floors = await propertyRepository.findFloorsByHoldingNo(request.holding_no);
       assertFloorChangeStated(current, floors, proposedData);
-      // A photo already on the request counts - it is kept unless a new one is attached.
-      const missing = missingDiscrepancyPhotos(
+      // A photo already on the request counts - it is kept unless a new one is attached. (An operator-entered survey
+      // rests on the surveyor's filled form.)
+      const missing = operatorSurvey ? null : missingDiscrepancyPhotos(
         discrepancyPhotoNeeds(current, floors, proposedData),
         {
           site: !!photos.photoBase64Data || !!request.photo_path,
@@ -511,7 +544,7 @@ export async function resubmitDiscrepancyAfterRevert(
     keepPaidTillWithoutReceipt(
       proposedData,
       request.holding_no.startsWith(MIGRATED_HOLDING_NO_PREFIX),
-      !!photos.previousReceiptPhotoBase64Data || !!request.previous_receipt_photo_path,
+      !!photos.previousReceiptPhotoBase64Data || !!request.previous_receipt_photo_path || operatorSurvey,
       (current?.tax_paid_till_year as string | null) ?? null,
     );
   }

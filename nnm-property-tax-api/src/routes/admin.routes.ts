@@ -1,3 +1,4 @@
+import { getSurveyorCounts, postSurveyCapture } from "../controllers/surveyCapture.controller";
 import { getPaymentPhoto } from "../controllers/payment.controller";
 import * as taxChangeCtl from "../controllers/taxChangeReport.controller";
 import * as usageReclassCtl from "../controllers/usageReclass.controller";
@@ -1255,6 +1256,10 @@ adminRouter.post("/pre2011-arv/entries", requireAdminRole("tax_daroga"), postPre
 adminRouter.post("/pre2011-arv/entries/:id/approve", requireAdminRole("city_manager"), postPre2011Approve);
 adminRouter.post("/pre2011-arv/entries/:id/reject", requireAdminRole("city_manager"), postPre2011Reject);
 adminRouter.post("/pre2011-arv/entries/:id/revert", requireAdminRole("city_manager", "deputy_commissioner", "commissioner"), postPre2011Revert);
+// A surveyed holding's GPS + photo forwarded to the counter operator for entry (migration 234).
+adminRouter.post("/survey-captures", requireAdminRole("tax_surveyor", "mig_surveyor"), postSurveyCapture);
+adminRouter.get("/survey-captures/surveyor-counts", requireAdminRole("tax_surveyor", "mig_surveyor"), getSurveyorCounts);
+
 // Annual tax now vs the old system's (imported) data.
 {
   const ROLES = requireAdminRole("commissioner", "deputy_commissioner", "city_manager", "tax_daroga");

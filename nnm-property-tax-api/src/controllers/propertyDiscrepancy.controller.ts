@@ -230,11 +230,15 @@ export const postResubmitDiscrepancyRequest = asyncHandler(async (req: Request, 
   res.status(200).json({ request: result });
 });
 
-const photoKindParamSchema = z.object({ id: z.coerce.number().int().positive(), kind: z.enum(["holding", "receipt", "aadhaar", "owner"]) });
+const photoKindParamSchema = z.object({
+  id: z.coerce.number().int().positive(),
+  kind: z.enum(["holding", "receipt", "aadhaar", "owner", "survey_form"]),
+});
 const PHOTO_KIND_FIELD: Record<
-  "holding" | "receipt" | "aadhaar" | "owner",
-  "photo_path" | "previous_receipt_photo_path" | "aadhaar_photo_path" | "owner_photo_path"
+  "holding" | "receipt" | "aadhaar" | "owner" | "survey_form",
+  "photo_path" | "previous_receipt_photo_path" | "aadhaar_photo_path" | "owner_photo_path" | "survey_form_path"
 > = {
+  survey_form: "survey_form_path",
   owner: "owner_photo_path",
   holding: "photo_path",
   receipt: "previous_receipt_photo_path",

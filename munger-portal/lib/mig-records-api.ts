@@ -76,7 +76,16 @@ export interface MigRecord {
   takenUpAt: string | null;
   setAsideReason: string | null;
   events: { at: string; action: string; by: string; note: string | null }[];
-  entry: { status: "pending" | "reverted"; stage: string; by: string; id: number | null; byUsername: string | null } | null;
+  entry: {
+    status: "pending" | "reverted";
+    stage: string;
+    by: string;
+    id: number | null;
+    byUsername: string | null;
+    purpose?: string | null;
+  } | null;
+  /** The surveyor who forwarded its GPS + photo to the counter operator, while the operator is still to enter it. */
+  withOperatorBy?: string | null;
 }
 
 export interface MigTotals {
