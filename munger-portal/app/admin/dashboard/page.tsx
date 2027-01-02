@@ -490,6 +490,20 @@ export default function AdminDashboardPage() {
         <ProgressReportCard role={admin.role} />
         {surveyProgress && (
           <Link
+            href="/admin/survey-status"
+            className="mb-3 flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm hover:border-red-400"
+          >
+            <span>
+              <span className="font-semibold text-slate-900">Survey Status</span>
+              <span className="ml-2 text-slate-600">
+                worklist and old MIG holdings - pending with each surveyor, the counter operator, Tax Daroga, City Manager and DMC
+              </span>
+            </span>
+            <span className="text-xs font-semibold text-nnm-blue">Open →</span>
+          </Link>
+        )}
+        {surveyProgress && (
+          <Link
             href="/admin/survey-progress"
             className="mb-6 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm hover:border-nnm-blue"
           >

@@ -107,3 +107,30 @@ export const fetchSurveyProgress = () =>
   call<{ wards: (SurveyProgressCounts & { ward: string })[]; totals: SurveyProgressCounts; oldestDays: Record<string, number | null> }>(
     "/admin/survey-progress",
   );
+
+// ---------------------------------------------------------------- Survey status (Commissioner / DMC / CM / TD)
+
+export type SurveyKind = "worklist" | "mig";
+export type SurveyStage =
+  "surveyor" | "sent_back" | "operator" | "tax_daroga" | "city_manager" | "deputy_commissioner" | "commissioner" | "other" | "done";
+export interface SurveyStatusBlock {
+  totals: Record<SurveyStage, number>;
+  surveyors: { person: string; counts: Record<SurveyStage, number> }[];
+}
+export interface SurveyStatusItem {
+  kind: SurveyKind;
+  holding_no: string | null;
+  mig_number: string | null;
+  owner_name: string | null;
+  ward: string | null;
+  stage: SurveyStage;
+  person: string | null;
+  since: string | null;
+}
+
+export const fetchSurveyStatus = () =>
+  call<{ worklist: SurveyStatusBlock; mig: SurveyStatusBlock; oldestSince: Record<string, string | null> }>("/admin/survey-status");
+export const fetchSurveyStatusList = (kind: SurveyKind, stage: SurveyStage, person?: string) =>
+  call<{ total: number; rows: SurveyStatusItem[] }>(
+    `/admin/survey-status/list?kind=${kind}&stage=${stage}${person ? `&person=${encodeURIComponent(person)}` : ""}`,
+  );

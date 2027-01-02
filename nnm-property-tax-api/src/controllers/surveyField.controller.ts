@@ -10,6 +10,7 @@ import {
   reportSurveyAlreadyRegistered,
 } from "../services/surveyAlreadyRegistered.service";
 import { wardHoldingsList, wardHoldingsWards } from "../services/wardHoldingsList.service";
+import { SURVEY_STAGES, surveyStatus, surveyStatusList } from "../services/surveyStatus.service";
 import { surveyProgress } from "../services/surveyProgress.service";
 
 const reportBody = z.object({
@@ -66,4 +67,18 @@ export const getWardHoldingsList = asyncHandler(async (req: Request, res: Respon
 /** GET /admin/survey-progress - MIG survey entries pending at each desk, ward-wise. */
 export const getSurveyProgress = asyncHandler(async (req: Request, res: Response) => {
   res.json(await surveyProgress(req.admin!));
+});
+
+/** GET /admin/survey-status - holdings needing survey (worklist + old MIG), pending at each desk, surveyor-wise. */
+export const getSurveyStatus = asyncHandler(async (req: Request, res: Response) => {
+  res.json(await surveyStatus(req.admin!));
+});
+
+/** GET /admin/survey-status/list?kind&stage&person - the holdings behind one count. */
+export const getSurveyStatusList = asyncHandler(async (req: Request, res: Response) => {
+  const q = z
+    .object({ kind: z.enum(["worklist", "mig"]), stage: z.enum(SURVEY_STAGES), person: z.string().trim().min(1).max(300).optional() })
+    .safeParse(req.query);
+  if (!q.success) throw ApiError.badRequest("Invalid filter.");
+  res.json(await surveyStatusList(req.admin!, q.data.kind, q.data.stage, q.data.person));
 });

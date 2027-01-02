@@ -402,6 +402,8 @@ import {
   getAlreadyRegistered,
   getAlreadyRegisteredCount,
   getSurveyProgress,
+  getSurveyStatus,
+  getSurveyStatusList,
   getWardHoldingsList,
   getWardHoldingsWards,
   postDecideAlreadyRegistered,
@@ -941,6 +943,8 @@ adminRouter.get("/ward-holdings-list/wards", getWardHoldingsWards);
 adminRouter.get("/ward-holdings-list", getWardHoldingsList);
 // MIG survey entries pending at each desk, ward-wise (surveyProgress.service.ts; roles checked there).
 adminRouter.get("/survey-progress", getSurveyProgress);
+adminRouter.get("/survey-status", getSurveyStatus);
+adminRouter.get("/survey-status/list", getSurveyStatusList);
 
 // Property resurvey flags - raised by Tax Collectors during
 // collection when a holding's recorded details look different from
