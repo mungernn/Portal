@@ -26,6 +26,10 @@ interface Tally {
   count: number;
   amount: number;
   count2: number;
+  /** Collection only: the part of `amount` that is the solid waste user charge, and other charges (water, boring,
+   *  penal charge, form fee ...). The rest is holding tax (with its late fee, net of rebate). */
+  userCharge?: number;
+  otherCharges?: number;
 }
 
 export interface SeriesPoint extends Tally {
@@ -51,7 +55,7 @@ export interface DatasetReport {
   byWard: WardRow[];
   byCollector: CollectorRow[];
   /** Collection issues by type; for collection, the payment-mode-wise split (count and amount). */
-  byType?: { type: string; count: number; amount: number }[];
+  byType?: { type: string; count: number; amount: number; userCharge?: number; otherCharges?: number }[];
   /** Ward x Tax Collector x payment mode, one row each (Dec 2026 - the single collection table). */
   breakdown?: BreakdownRow[];
   /** Period x ward, one row each (Dec 2026 - the ward on the daily / weekly ... sheets). */
@@ -69,6 +73,9 @@ interface DatasetConfig {
   amount?: string;
   /** Second count, e.g. open flags or notices already delivered. */
   count2?: string;
+  /** Collection: the solid waste user charge and the other charges within `amount`. */
+  userChargeAmount?: string;
+  otherChargesAmount?: string;
   typeExpr?: string;
   fillWards: boolean;
   fillCollectors: boolean;
@@ -115,6 +122,8 @@ export interface BreakdownRow {
   mode: string;
   count: number;
   amount: number;
+  userCharge: number;
+  otherCharges: number;
 }
 
 /** The date range, ward and Tax Collector filters as SQL ($1 = from, $2 = to). Null when a collector filter is asked of a dataset without that dimension. */
@@ -157,44 +166,64 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
            ${cfg.typeExpr ?? "NULL::text"} AS type,
            COUNT(*)::int AS n,
            ${cfg.amount ? `COALESCE(SUM(${cfg.amount}), 0)::float8` : "0::float8"} AS amt,
-           ${cfg.count2 ? `(COUNT(*) FILTER (WHERE ${cfg.count2}))::int` : "0"} AS n2
+           ${cfg.count2 ? `(COUNT(*) FILTER (WHERE ${cfg.count2}))::int` : "0"} AS n2,
+           ${cfg.userChargeAmount ? `COALESCE(SUM(${cfg.userChargeAmount}), 0)::float8` : "0::float8"} AS uc,
+           ${cfg.otherChargesAmount ? `COALESCE(SUM(${cfg.otherChargesAmount}), 0)::float8` : "0::float8"} AS oc
       FROM ${cfg.from}
      WHERE ${cfg.where}
        ${filterSql}
      GROUP BY 1, 2, 3, 4, 5`;
 
-  const { rows } = await pool.query<{ bucket: string; ward: string | null; coll_user: string | null; coll_name: string | null; type: string | null; n: number; amt: number; n2: number }>(sql, params);
+  const { rows } = await pool.query<{
+    bucket: string;
+    ward: string | null;
+    coll_user: string | null;
+    coll_name: string | null;
+    type: string | null;
+    n: number;
+    amt: number;
+    n2: number;
+    uc: number;
+    oc: number;
+  }>(sql, params);
+  const split = !!cfg.userChargeAmount;
+  const blank = (): Tally => (split ? { count: 0, amount: 0, count2: 0, userCharge: 0, otherCharges: 0 } : { count: 0, amount: 0, count2: 0 });
 
-  const total: Tally = { count: 0, amount: 0, count2: 0 };
+  const total: Tally = blank();
   const series = new Map<string, SeriesPoint>();
   const wards = new Map<string, WardRow>();
   const collectors = new Map<string, CollectorRow>();
-  const types = new Map<string, { count: number; amount: number }>();
+  const types = new Map<string, { count: number; amount: number; userCharge?: number; otherCharges?: number }>();
   const breakdown = new Map<string, BreakdownRow>();
   const periodWard = new Map<string, PeriodWardRow>();
   const collectorWards = new Map<string, Set<string>>();
 
-  const add = (t: Tally, r: { n: number; amt: number; n2: number }) => {
+  const add = (t: Tally, r: { n: number; amt: number; n2: number; uc: number; oc: number }) => {
     t.count += r.n;
     t.amount += r.amt;
     t.count2 += r.n2;
+    if (split) {
+      t.userCharge = (t.userCharge ?? 0) + r.uc;
+      t.otherCharges = (t.otherCharges ?? 0) + r.oc;
+    }
   };
 
   for (const r of rows) {
     add(total, r);
-    if (!series.has(r.bucket)) series.set(r.bucket, { bucket: r.bucket, count: 0, amount: 0, count2: 0 });
+    if (!series.has(r.bucket)) series.set(r.bucket, { bucket: r.bucket, ...blank() });
     add(series.get(r.bucket)!, r);
 
     const wardKey = r.ward?.trim() ? r.ward.trim() : "(no ward)";
-    if (!wards.has(wardKey)) wards.set(wardKey, { ward: wardKey, count: 0, amount: 0, count2: 0 });
+    if (!wards.has(wardKey)) wards.set(wardKey, { ward: wardKey, ...blank() });
     add(wards.get(wardKey)!, r);
     const pwKey = `${r.bucket}\u0000${wardKey}`;
-    if (!periodWard.has(pwKey)) periodWard.set(pwKey, { bucket: r.bucket, ward: wardKey, count: 0, amount: 0, count2: 0 });
+    if (!periodWard.has(pwKey)) periodWard.set(pwKey, { bucket: r.bucket, ward: wardKey, ...blank() });
     add(periodWard.get(pwKey)!, r);
 
     if (cfg.collUser) {
       const key = r.coll_user ?? "";
-      if (!collectors.has(key)) collectors.set(key, { username: r.coll_user, name: r.coll_user ? (r.coll_name ?? r.coll_user) : "Not attributed to a collector", count: 0, amount: 0, count2: 0 });
+      if (!collectors.has(key))
+        collectors.set(key, { username: r.coll_user, name: r.coll_user ? (r.coll_name ?? r.coll_user) : "Not attributed to a collector", ...blank() });
       add(collectors.get(key)!, r);
       if (!collectorWards.has(key)) collectorWards.set(key, new Set());
       collectorWards.get(key)!.add(wardKey);
@@ -209,24 +238,32 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
         mode,
         count: 0,
         amount: 0,
+        userCharge: 0,
+        otherCharges: 0,
       };
       b.count += r.n;
       b.amount += r.amt;
+      b.userCharge += r.uc;
+      b.otherCharges += r.oc;
       breakdown.set(k, b);
     }
     if (cfg.typeExpr && r.type) {
-      const t = types.get(r.type) ?? { count: 0, amount: 0 };
+      const t = types.get(r.type) ?? (split ? { count: 0, amount: 0, userCharge: 0, otherCharges: 0 } : { count: 0, amount: 0 });
       t.count += r.n;
       t.amount += r.amt;
+      if (split) {
+        t.userCharge = (t.userCharge ?? 0) + r.uc;
+        t.otherCharges = (t.otherCharges ?? 0) + r.oc;
+      }
       types.set(r.type, t);
     }
   }
 
   if (cfg.fillWards && !f.ward) {
-    for (const w of allWards) if (!wards.has(w)) wards.set(w, { ward: w, count: 0, amount: 0, count2: 0 });
+    for (const w of allWards) if (!wards.has(w)) wards.set(w, { ward: w, ...blank() });
   }
   if (cfg.fillCollectors && cfg.collUser && !f.collector) {
-    for (const c of allCollectors) if (!collectors.has(c.username)) collectors.set(c.username, { username: c.username, name: c.name, count: 0, amount: 0, count2: 0 });
+    for (const c of allCollectors) if (!collectors.has(c.username)) collectors.set(c.username, { username: c.username, name: c.name, ...blank() });
   }
 
   return {
@@ -237,7 +274,7 @@ async function runDataset(cfg: DatasetConfig, f: ReportFilters, allWards: string
       .map((c) => ({ ...c, wards: [...(collectorWards.get(c.username ?? "") ?? [])].sort(compareWards) }))
       .sort((a, b) => a.name.localeCompare(b.name)),
     seriesByWard: [...periodWard.values()].sort((a, b) => a.bucket.localeCompare(b.bucket) || compareWards(a.ward, b.ward)),
-    ...(cfg.typeExpr ? { byType: [...types.entries()].map(([type, t]) => ({ type, count: t.count, amount: t.amount })).sort((a, b) => b.amount - a.amount || b.count - a.count) } : {}),
+    ...(cfg.typeExpr ? { byType: [...types.entries()].map(([type, t]) => ({ type, ...t })).sort((a, b) => b.amount - a.amount || b.count - a.count) } : {}),
     ...(cfg.typeExpr && cfg.collUser
       ? {
           breakdown: [...breakdown.values()].sort(
@@ -352,19 +389,34 @@ export interface AgencyReport {
   };
 }
 
+/**
+ * A receipt's amount split into holding tax, the solid waste user charge and other charges (Jan 2027). The user charge
+ * is what the receipt moved "user charge paid till" by (solid_waste_payment_log); for an older receipt without that
+ * entry, the user charge printed on it. Other charges are the rest of its other charges (water, boring, penal charge,
+ * form fee, misc). Holding tax is what is left: tax with late fee / penalty, net of rebate and round-off.
+ */
+const RECEIPT_USER_CHARGE_JOIN = `LEFT JOIN LATERAL (SELECT sum(l.amount) AS amount FROM solid_waste_payment_log l WHERE l.receipt_no = t.receipt_no) swl ON TRUE`;
+const RECEIPT_USER_CHARGE = `LEAST(COALESCE(t.other_charges, 0), COALESCE(swl.amount,
+    CASE WHEN (t.receipt_snapshot #>> '{property,solid_waste_charge}') ~ '^[0-9]+(\\.[0-9]+)?$'
+         THEN (t.receipt_snapshot #>> '{property,solid_waste_charge}')::numeric END, 0))`;
+const RECEIPT_OTHER_CHARGES = `GREATEST(COALESCE(t.other_charges, 0) - ${RECEIPT_USER_CHARGE}, 0)`;
+
 /** The report's datasets: where each one's rows come from and how they map to time, ward, Tax Collector and amount. */
 function datasetConfigs(): Record<string, DatasetConfig> {
   return {
   collection: {
     from: `transactions t
            JOIN properties p ON p.holding_no = t.holding_no
-           LEFT JOIN admins a ON a.tax_collector_code = t.tax_collector_code AND a.role = 'tax_collector'`,
+           LEFT JOIN admins a ON a.tax_collector_code = t.tax_collector_code AND a.role = 'tax_collector'
+           ${RECEIPT_USER_CHARGE_JOIN}`,
     where: `t.status = 'success' AND t.cancelled = FALSE AND t.receipt_no IS NOT NULL`,
     ts: "t.txn_date",
     ward: "btrim(p.ward)",
     collUser: "COALESCE(a.username, CASE WHEN t.collected_by_role = 'tax_collector' THEN t.collected_by_username END, t.tax_collector_code)",
     collName: "COALESCE(a.display_name, t.tax_collector_name, t.collected_by, t.tax_collector_code)",
     amount: "t.amount_received",
+    userChargeAmount: RECEIPT_USER_CHARGE,
+    otherChargesAmount: RECEIPT_OTHER_CHARGES,
     // Payment-mode-wise split of the collection.
     // Spellings of the same mode from the old data are counted together (CHEQUE / Cheque, DD / Demand Draft ...).
     typeExpr: `CASE lower(btrim(COALESCE(t.payment_mode, '')))
@@ -751,6 +803,9 @@ function detailSelects(cfgs: Record<string, DatasetConfig>): Record<string, { jo
                p.owner_name AS "Owner",
                ${c.collection!.typeExpr} AS "Payment mode",
                t.amount_received::float8 AS "Amount (Rs)",
+               (t.amount_received - ${RECEIPT_USER_CHARGE} - ${RECEIPT_OTHER_CHARGES})::float8 AS "Holding tax (Rs)",
+               (${RECEIPT_USER_CHARGE})::float8 AS "Solid waste user charge (Rs)",
+               (${RECEIPT_OTHER_CHARGES})::float8 AS "Other charges (Rs)",
                CASE WHEN ${c.collection!.collUser} IS NULL THEN 'Not attributed to a collector' ELSE ${c.collection!.collName} END AS "Tax Collector",
                CASE WHEN t.payment_mode = 'Online' OR t.collected_by = 'Citizen Self-Service' THEN 'Online payment gateway'
                     ELSE t.collected_by END AS "Received by",

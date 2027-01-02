@@ -88,22 +88,39 @@ const Empty = ({ cols }: { cols: number }) => (
   </tr>
 );
 
-function SeriesTable({ title, period, series, withAmount, labels }: { title: string; period: ReportPeriod; series: SeriesPoint[]; withAmount: boolean; labels: [string, string?] }) {
+/** Holding tax (with late fee) = amount less the solid waste user charge and other charges. */
+const holdingTaxOf = (t: { amount: number; userCharge?: number; otherCharges?: number }) => t.amount - (t.userCharge ?? 0) - (t.otherCharges ?? 0);
+
+function SeriesTable({ title, period, series, withAmount, labels, split }: { title: string; period: ReportPeriod; series: SeriesPoint[]; withAmount: boolean; labels: [string, string?]; split?: boolean }) {
   const max = Math.max(0, ...series.map((s) => (withAmount ? s.amount : s.count)));
+  const showOther = !!split && series.some((s) => (s.otherCharges ?? 0) > 0);
   return (
-    <Table title={title} head={["Period", labels[0], ...(withAmount ? ["Amount"] : []), ...(labels[1] ? [labels[1]] : []), ""]}>
+    <Table
+      title={title}
+      head={[
+        "Period",
+        labels[0],
+        ...(withAmount ? ["Amount"] : []),
+        ...(split ? ["Holding tax", "User charge", ...(showOther ? ["Other charges"] : [])] : []),
+        ...(labels[1] ? [labels[1]] : []),
+        "",
+      ]}
+    >
       {series.map((s) => (
         <tr key={s.bucket} className="border-t border-slate-100">
           <td className="px-3 py-2">{bucketLabel(period, s.bucket)}</td>
           <td className="px-3 py-2 text-right">{s.count.toLocaleString("en-IN")}</td>
           {withAmount && <td className="px-3 py-2 text-right">{money(s.amount)}</td>}
+          {split && <td className="px-3 py-2 text-right">{money(holdingTaxOf(s))}</td>}
+          {split && <td className="px-3 py-2 text-right">{money(s.userCharge ?? 0)}</td>}
+          {showOther && <td className="px-3 py-2 text-right">{money(s.otherCharges ?? 0)}</td>}
           {labels[1] && <td className="px-3 py-2 text-right">{s.count2.toLocaleString("en-IN")}</td>}
           <td className="w-40 px-3 py-2">
             <Bar value={withAmount ? s.amount : s.count} max={max} />
           </td>
         </tr>
       ))}
-      {series.length === 0 && <Empty cols={5} />}
+      {series.length === 0 && <Empty cols={split ? 8 : 5} />}
     </Table>
   );
 }
@@ -200,7 +217,16 @@ function CollectionTable({ rows }: { rows: Breakdown }) {
   const colls = uniq(rows.map((r) => r.collectorName)).sort((a, b) => a.localeCompare(b));
   const modes = uniq(rows.map((r) => r.mode)).sort((a, b) => a.localeCompare(b));
   const shown = rows.filter((r) => (!fWard || r.ward === fWard) && (!fColl || r.collectorName === fColl) && (!fMode || r.mode === fMode));
-  const total = shown.reduce((t, r) => ({ count: t.count + r.count, amount: t.amount + r.amount }), { count: 0, amount: 0 });
+  const total = shown.reduce(
+    (t, r) => ({
+      count: t.count + r.count,
+      amount: t.amount + r.amount,
+      userCharge: t.userCharge + (r.userCharge ?? 0),
+      otherCharges: t.otherCharges + (r.otherCharges ?? 0),
+    }),
+    { count: 0, amount: 0, userCharge: 0, otherCharges: 0 },
+  );
+  const showOther = shown.some((r) => (r.otherCharges ?? 0) > 0);
   const max = Math.max(0, ...shown.map((r) => r.amount));
   const sel = "mt-1 block rounded-md border border-slate-300 px-2 py-1.5 text-sm";
   return (
@@ -263,6 +289,9 @@ function CollectionTable({ rows }: { rows: Breakdown }) {
               <th className="px-3 py-2 text-left">Payment mode</th>
               <th className="px-3 py-2 text-right">Receipts</th>
               <th className="px-3 py-2 text-right">Amount</th>
+              <th className="px-3 py-2 text-right">Holding tax</th>
+              <th className="px-3 py-2 text-right">User charge</th>
+              {showOther && <th className="px-3 py-2 text-right">Other charges</th>}
               <th className="w-40 px-3 py-2"></th>
             </tr>
           </thead>
@@ -274,12 +303,15 @@ function CollectionTable({ rows }: { rows: Breakdown }) {
                 <td className="px-3 py-2">{r.mode}</td>
                 <td className="px-3 py-2 text-right">{r.count.toLocaleString("en-IN")}</td>
                 <td className="px-3 py-2 text-right">{money(r.amount)}</td>
+                <td className="px-3 py-2 text-right">{money(holdingTaxOf(r))}</td>
+                <td className="px-3 py-2 text-right">{money(r.userCharge ?? 0)}</td>
+                {showOther && <td className="px-3 py-2 text-right">{money(r.otherCharges ?? 0)}</td>}
                 <td className="w-40 px-3 py-2">
                   <Bar value={r.amount} max={max} />
                 </td>
               </tr>
             ))}
-            {shown.length === 0 && <Empty cols={6} />}
+            {shown.length === 0 && <Empty cols={showOther ? 9 : 8} />}
           </tbody>
           {shown.length > 0 && (
             <tfoot>
@@ -289,6 +321,9 @@ function CollectionTable({ rows }: { rows: Breakdown }) {
                 </td>
                 <td className="px-3 py-2 text-right">{total.count.toLocaleString("en-IN")}</td>
                 <td className="px-3 py-2 text-right">{money(total.amount)}</td>
+                <td className="px-3 py-2 text-right">{money(holdingTaxOf(total))}</td>
+                <td className="px-3 py-2 text-right">{money(total.userCharge)}</td>
+                {showOther && <td className="px-3 py-2 text-right">{money(total.otherCharges)}</td>}
                 <td />
               </tr>
             </tfoot>
@@ -595,13 +630,18 @@ export default function AgencyReportsPage() {
           <div className={loading ? "opacity-60" : ""}>
             {tab === "collection" && (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-                  <Kpi label="Collected" value={money(report.collection.total.amount)} />
-                  <Kpi label="Receipts" value={report.collection.total.count.toLocaleString("en-IN")} />
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+                  <Kpi label="Collected" value={money(report.collection.total.amount)} sub={`${report.collection.total.count.toLocaleString("en-IN")} receipts`} />
+                  <Kpi label="Holding tax" value={money(holdingTaxOf(report.collection.total))} sub="with late fee, net of rebate" />
+                  <Kpi
+                    label="Solid waste user charge"
+                    value={money(report.collection.total.userCharge ?? 0)}
+                    sub={(report.collection.total.otherCharges ?? 0) > 0 ? `+ other charges ${money(report.collection.total.otherCharges ?? 0)}` : undefined}
+                  />
                   <Kpi label="Wards with collection" value={String(report.collection.byWard.filter((w) => w.count > 0).length)} sub={`of ${report.collection.byWard.length}`} />
                   <Kpi label="Collectors with collection" value={String(report.collection.byCollector.filter((c) => c.count > 0 && c.username).length)} />
                 </div>
-                <SeriesTable title="Collection by period" period={report.filters.period} series={report.collection.series} withAmount labels={["Receipts"]} />
+                <SeriesTable title="Collection by period" period={report.filters.period} series={report.collection.series} withAmount split labels={["Receipts"]} />
                 {details && (
                   <DetailTable
                     key={`c-${details.collection.length}-${report.filters.from}-${report.filters.to}`}

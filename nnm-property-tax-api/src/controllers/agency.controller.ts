@@ -63,11 +63,20 @@ export const getAgencyReportHandler = asyncHandler(async (req: Request, res: Res
   res.status(200).json(await buildAgencyReport(await parseFilters(req.query, req.admin)));
 });
 
+const rs = (n: number) => Math.round(n * 100) / 100;
+/** Collection amounts split: holding tax (with late fee), solid waste user charge, other charges. */
+const amountSplit = (t: { amount: number; userCharge?: number; otherCharges?: number }) => ({
+  "Holding tax (Rs)": rs(t.amount - (t.userCharge ?? 0) - (t.otherCharges ?? 0)),
+  "Solid waste user charge (Rs)": rs(t.userCharge ?? 0),
+  "Other charges (Rs)": rs(t.otherCharges ?? 0),
+});
+
 function datasetRows(name: string, d: DatasetReport, labels: { count: string; amount?: string; count2?: string }) {
-  const point = (label: string, key: string, t: { count: number; amount: number; count2: number }) => ({
+  const point = (label: string, key: string, t: { count: number; amount: number; count2: number; userCharge?: number; otherCharges?: number }) => ({
     [label]: key,
     [labels.count]: t.count,
-    ...(labels.amount ? { [labels.amount]: Math.round(t.amount * 100) / 100 } : {}),
+    ...(labels.amount ? { [labels.amount]: rs(t.amount) } : {}),
+    ...(t.userCharge !== undefined ? amountSplit(t) : {}),
     ...(labels.count2 ? { [labels.count2]: t.count2 } : {}),
   });
   return {
@@ -106,7 +115,12 @@ export const exportAgencyDetailsHandler = asyncHandler(async (req: Request, res:
     { Setting: "Ward", Value: filters.ward ?? "All" },
     { Setting: "Tax Collector", Value: filters.selfCollector ?? filters.collector ?? "All" },
     ...sheets.map(([, label, rows]) => ({ Setting: `${label} - rows`, Value: rows.length })),
-    ...(d.collection.length ? [{ Setting: "Collection - total (Rs)", Value: Math.round(d.collection.reduce((a, r) => a + Number(r["Amount (Rs)"] ?? 0), 0) * 100) / 100 }] : []),
+    ...(d.collection.length
+      ? (["Amount (Rs)", "Holding tax (Rs)", "Solid waste user charge (Rs)", "Other charges (Rs)"] as const).map((col) => ({
+          Setting: `Collection - ${col === "Amount (Rs)" ? "total (Rs)" : col}`,
+          Value: rs(d.collection.reduce((a, r) => a + Number(r[col] ?? 0), 0)),
+        }))
+      : []),
     ...d.truncated.map((k) => ({ Setting: "Note", Value: `${sheets.find((x) => x[0] === k)?.[1]}: only the first ${DETAIL_ROW_LIMIT} rows - download a shorter date range for the rest.` })),
     { Setting: "Times", Value: "Indian time. Cancelled receipts and cancelled notices are not included." },
   ]);
@@ -157,10 +171,11 @@ export const exportAgencyReportHandler = asyncHandler(async (req: Request, res: 
       "Tax Collector": b.collectorName,
       "Payment mode": b.mode,
       Receipts: b.count,
-      "Amount (Rs)": Math.round(b.amount * 100) / 100,
+      "Amount (Rs)": rs(b.amount),
+      ...amountSplit(b),
     })),
   );
-  addSheetFromRows(workbook, "Collection - by payment mode", (report.collection.byType ?? []).map((m) => ({ "Payment mode": m.type, Receipts: m.count, "Amount (Rs)": Math.round(m.amount * 100) / 100 })));
+  addSheetFromRows(workbook, "Collection - by payment mode", (report.collection.byType ?? []).map((m) => ({ "Payment mode": m.type, Receipts: m.count, "Amount (Rs)": rs(m.amount), ...amountSplit(m) })));
   addSheetFromRows(workbook, "Highest wards", report.ranking.highestWards.map((w) => ({ Ward: w.ward, "Amount (Rs)": w.amount, Receipts: w.count })));
   addSheetFromRows(workbook, "Lowest wards", report.ranking.lowestWards.map((w) => ({ Ward: w.ward, "Amount (Rs)": w.amount, Receipts: w.count })));
   addSheetFromRows(workbook, "Highest collectors", report.ranking.highestCollectors.map((c) => ({ "Tax Collector": c.name, "Amount (Rs)": c.amount, Receipts: c.count })));

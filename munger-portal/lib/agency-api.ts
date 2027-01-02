@@ -21,6 +21,9 @@ export interface Tally {
   count: number;
   amount: number;
   count2: number;
+  /** Collection only: the solid waste user charge and other charges within amount (the rest is holding tax). */
+  userCharge?: number;
+  otherCharges?: number;
 }
 export interface SeriesPoint extends Tally {
   bucket: string;
@@ -39,7 +42,7 @@ export interface DatasetReport {
   byCollector: CollectorRow[];
   byType?: { type: string; count: number; amount: number }[];
   /** Collection only: one row per ward x Tax Collector x payment mode. */
-  breakdown?: { ward: string; collectorUsername: string | null; collectorName: string; mode: string; count: number; amount: number }[];
+  breakdown?: { ward: string; collectorUsername: string | null; collectorName: string; mode: string; count: number; amount: number; userCharge?: number; otherCharges?: number }[];
 }
 export interface ReceivedByRow {
   role: "operator" | "agency_operator" | "tax_collector" | "online" | "other";
